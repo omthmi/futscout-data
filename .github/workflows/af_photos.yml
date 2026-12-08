@@ -1,0 +1,42 @@
+name: 선수 사진 + 감독 정보 모으기 (API-Football)
+# EA에 없는 선수 사진(pphoto/), 감독 사진(cphoto/)과 경력(coaches.json)을 API-Football에서 받아 이 저장소에 올린다.
+# FutScout 앱이 여기서 바로 받아 쓴다 (APK를 다시 깔 필요 없음).
+# - 비밀값 APIFOOTBALL_KEY 필요 (dashboard.api-football.com 무료 키)
+# - 매일 한 번, 무료 한도(하루 100번) 안에서 팀을 차례로. 처음엔 6일쯤, 그 뒤로는 팀마다 30일에 한 번 새로 받음
+# - 공개 저장소라 GitHub Actions 시간은 무료
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 10 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: af-photos
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 받기
+        env:
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+        run: node tools/af_collect.js
+      - name: webp로 줄이기
+        run: |
+          pip install -q pillow
+          python tools/af_photos_webp.py
+      - name: 바뀌었으면 커밋
+        run: |
+          git add -A pphoto cphoto player_photos.json coaches.json state
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git commit -m "data: API-Football $(date -u +%Y-%m-%d)"
+          git pull --rebase -q origin main
+          git push origin HEAD:main
