@@ -6,6 +6,11 @@ name: 선수 사진 + 감독 정보 모으기 (API-Football)
 # - 공개 저장소라 GitHub Actions 시간은 무료
 on:
   workflow_dispatch:
+    inputs:
+      max:
+        description: "이번에 쓸 최대 호출 수 (비우면 남은 만큼)"
+        required: false
+        default: ""
   schedule:
     - cron: "17 10 * * *"
 permissions:
@@ -27,6 +32,7 @@ jobs:
       - name: 받기
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+          AF_MAX: ${{ github.event.inputs.max }}
         run: node tools/af_collect.js
       - name: webp로 줄이기
         run: |

@@ -49,10 +49,26 @@ function teamScore(a, b) {
   const inter = A.filter(t => B.includes(t)).length;
   return inter / Math.max(A.length, B.length) + (norm(b).includes(norm(a)) || norm(a).includes(norm(b)) ? 0.3 : 0);
 }
+// ESPN 이름 -> API-Football 이름 (이름이 아주 다른 팀)
+const ALIAS = { "internazionale": "Inter", "bayern munich": "Bayern München", "fc cologne": "1. FC Köln", "hamburg sv": "Hamburger SV",
+  "deportivo": "Deportivo La Coruna", "athletic club": "Athletic Club", "paris saint-germain": "Paris Saint Germain", "sporting cp": "Sporting CP",
+  "fc porto": "FC Porto", "manchester united": "Manchester United", "wolverhampton wanderers": "Wolves", "brighton & hove albion": "Brighton",
+  "tottenham hotspur": "Tottenham", "west ham united": "West Ham", "newcastle united": "Newcastle", "nottingham forest": "Nottingham Forest",
+  "borussia monchengladbach": "Borussia Mönchengladbach", "1. fc union berlin": "Union Berlin", "tsg hoffenheim": "1899 Hoffenheim",
+  "mainz": "FSV Mainz 05", "rb leipzig": "RB Leipzig", "fc st. pauli": "FC St. Pauli", "olympique lyonnais": "Lyon", "olympique de marseille": "Marseille",
+  "as monaco": "Monaco", "stade rennais": "Rennes", "ogc nice": "Nice", "rc lens": "Lens", "lille": "Lille", "atletico madrid": "Atletico Madrid",
+  "real betis": "Real Betis", "la galaxy": "Los Angeles Galaxy", "lafc": "Los Angeles FC", "inter miami cf": "Inter Miami", "new york city fc": "New York City FC" };
 const BAD_TEAM = /\b(u1\d|u2\d|ii|b|w|women|reserves?|youth|academy)\b/i;
-function pickTeam(name, list) {
+function pickTeam(name, list, country) {
+  const al = ALIAS[norm(name)] || ALIAS[String(name).toLowerCase()];
   let best = null, bs = 0;
-  for (const t of list) { if (t.national || BAD_TEAM.test(t.name)) continue; const s = teamScore(name, t.name); if (s > bs) { bs = s; best = t; } }
+  for (const t of list) {
+    if (t.national || BAD_TEAM.test(t.name)) continue;
+    if (country && t.country && norm(t.country) !== norm(country)) continue;
+    if (al && norm(t.name) === norm(al)) return t;
+    const s = teamScore(name, t.name) - (toks(t.name).length - toks(name).length > 0 ? 0.15 * (toks(t.name).length - toks(name).length) : 0);
+    if (s > bs) { bs = s; best = t; }
+  }
   return bs >= 0.6 ? best : null;
 }
 // API-Football 스쿼드 선수 <-> ESPN 선수: 성(마지막 단어) + 이름 첫 글자 + 나이(±1) + 등번호
@@ -82,8 +98,10 @@ function matchPlayer(p, list) {
   const rq = ((sj.response || {}).requests) || {};
   if (sj.errors && Object.keys(sj.errors).length) { console.log("키 오류:", JSON.stringify(sj.errors)); process.exit(1); }
   budget = Math.max(0, (rq.limit_day || 100) - (rq.current || 0) - KEEP);
+  if (process.env.AF_MAX) budget = Math.min(budget, +process.env.AF_MAX);
   console.log(`plan ${(((sj.response || {}).subscription) || {}).plan} used ${rq.current}/${rq.limit_day} -> 이번에 쓸 수 있는 횟수 ${budget}`);
-  fs.mkdirSync(OUT, { recursive: true });
+  fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync("state", { recursive: true }); fs.mkdirSync("pphoto", { recursive: true }); fs.mkdirSync("cphoto", { recursive: true });
+  const save = () => fs.writeFileSync(STATE_F, JSON.stringify(st));
 
   const now = Date.now(), due = Object.keys(W.FS_DATA.WD.teams)
     .filter(id => !(st.teams[id] && st.teams[id].done && now - st.teams[id].done < REFRESH_DAYS * 864e5))
@@ -103,12 +121,13 @@ function matchPlayer(p, list) {
         const cc = COUNTRY[String(T.slug || "").split(".")[0]];
         let pick = null;
         if (cc) {
-          if (!st.countries[cc]) st.countries[cc] = (await af(`teams?country=${cc}`)).map(x => ({ id: x.team.id, name: x.team.name, national: x.team.national }));
+          if (!st.countries[cc]) st.countries[cc] = (await af(`teams?country=${cc}`)).map(x => ({ id: x.team.id, name: x.team.name, national: x.team.national, country: x.team.country }));
           pick = pickTeam(T.name, st.countries[cc]);
         }
         if (!pick) {
-          const q = toks(T.name).sort((a, b) => b.length - a.length)[0] || norm(T.name);
-          if (q.length >= 3) pick = pickTeam(T.name, (await af(`teams?search=${encodeURIComponent(q)}`)).map(x => ({ id: x.team.id, name: x.team.name, national: x.team.national })));
+          const al = ALIAS[norm(T.name)];
+          const q = al ? norm(al).replace(/\b(fc|1)\b/g, "").trim() : (toks(T.name).sort((a, b) => b.length - a.length)[0] || norm(T.name));
+          if (q.length >= 3) pick = pickTeam(T.name, (await af(`teams?search=${encodeURIComponent(q)}`)).map(x => ({ id: x.team.id, name: x.team.name, national: x.team.national, country: x.team.country })), cc);
         }
         if (!pick) { ts.done = now; ts.miss = "team"; console.log(`  ${T.name}: API-Football 팀을 못 찾음`); continue; }
         ts.af = pick.id; ts.afName = pick.name;
@@ -129,11 +148,11 @@ function matchPlayer(p, list) {
       } else console.log(`  ${T.name}: 지금 감독을 못 찾음 (${ch.length}명 중)`);
       if (!noEa.length) { ts.done = now; doneTeams++; console.log(`  ${T.name}: EA에 없는 선수 없음`); continue; }
       const sq = ((await af(`players/squads?team=${ts.af}`))[0] || {}).players || [];
-      let got = 0;
+      let got = 0; const miss = [];
       for (const p of noEa) {
         noEaTotal++;
         const a = matchPlayer(p, sq);
-        if (!a || !a.photo) continue;
+        if (!a || !a.photo) { miss.push(p.name); continue; }
         matched++;
         const buf = Buffer.from(await (await fetch(a.photo)).arrayBuffer());
         if (buf.length < 500) continue;
@@ -146,11 +165,13 @@ function matchPlayer(p, list) {
         fs.writeFileSync(`${OUT}/${p.fmId}.png`, buf); got++; newPh++;
       }
       ts.done = now; doneTeams++;
-      console.log(`  ${T.name} -> ${ts.afName}: EA에 없는 ${noEa.length}명 중 새 사진 ${got}`);
+      console.log(`  ${T.name} -> ${ts.afName}: EA에 없는 ${noEa.length}명 중 새 사진 ${got} (API-Football 스쿼드 ${sq.length}명)${miss.length ? " | 못 찾음: " + miss.slice(0, 6).join(", ") : ""}`);
+      save();
     } catch (e) {
       if (String(e.message) === "BUDGET") break;
       console.log(`  ${id} 실패: ${e.message}`);
       if (/api-football/.test(e.message) && /limit|request/i.test(e.message)) break;
+      save();
     }
   }
   // 기본 그림(여러 선수 같은 그림)으로 밝혀진 사진은 지움
