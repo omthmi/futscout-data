@@ -103,15 +103,19 @@ function matchPlayer(p, list) {
   fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync("state", { recursive: true }); fs.mkdirSync("pphoto", { recursive: true }); fs.mkdirSync("cphoto", { recursive: true });
   const save = () => fs.writeFileSync(STATE_F, JSON.stringify(st));
 
-  const now = Date.now(), due = Object.keys(W.FS_DATA.WD.teams)
-    .filter(id => !(st.teams[id] && st.teams[id].done && now - st.teams[id].done < REFRESH_DAYS * 864e5))
+  const now = Date.now();
+  const fresh = id => st.teams[id] && st.teams[id].done && now - st.teams[id].done < REFRESH_DAYS * 864e5;
+  const coachOld = id => fresh(id) && st.teams[id].af && !(st.coaches[id] && st.coaches[id].v === 2);   // 감독 고르는 방식이 바뀐 뒤 다시
+  const due = Object.keys(W.FS_DATA.WD.teams)
+    .filter(id => !fresh(id) || coachOld(id))
     .sort((a, b) => ((st.teams[a] || {}).done || 0) - ((st.teams[b] || {}).done || 0));
   console.log(`다시 받을 팀 ${due.length}/${Object.keys(W.FS_DATA.WD.teams).length}`);
   let newPh = 0, doneTeams = 0, noEaTotal = 0, matched = 0;
   for (const id of due) {
     if (calls >= budget) break;
     try {
-      const t = await E.handle(`/api/team?id=${id}`);   // ESPN 스쿼드 + EA 매칭 (EA에 없는 선수 찾기)
+      const onlyCoach = coachOld(id);
+      const t = onlyCoach ? await E.handle(`/api/team?id=${id}&fast=1`) : await E.handle(`/api/team?id=${id}`);   // ESPN 스쿼드 + EA 매칭 (EA에 없는 선수 찾기)
       const T = t.team, mem = (t.squad || []).flatMap(g => g.members);
       const noEa = mem.filter(m => !m.ea && m.fmId);
       const ts = st.teams[id] = st.teams[id] || {};
@@ -134,13 +138,15 @@ function matchPlayer(p, list) {
       }
       // 감독: 지금 이 팀을 맡고 있는(경력에 끝난 날 없음) 사람 -> 사진 + 경력
       const ch = await af(`coachs?team=${ts.af}`);
-      const cur = ch.find(c => (c.career || []).some(k => k.team && k.team.id === ts.af && !k.end)) || null;
+      // 끝난 날이 없는 이 팀 경력이 여러 명일 수 있음(예전 자료가 안 닫힘) -> 시작일이 가장 늦은 사람
+      const startOf = c => Math.max(0, ...(c.career || []).filter(k => k.team && k.team.id === ts.af && !k.end).map(k => Date.parse(k.start) || 0));
+      const cur = ch.filter(c => startOf(c) > 0 || (c.career || []).some(k => k.team && k.team.id === ts.af && !k.end)).sort((x, y) => startOf(y) - startOf(x))[0] || null;
       if (cur) {
         const prev = st.coaches[id];
         st.coaches[id] = { af: cur.id, name: cur.name, first: cur.firstname || "", last: cur.lastname || "", age: cur.age || null,
           birth: (cur.birth || {}).date || "", birthPlace: (cur.birth || {}).place || "", birthCountry: (cur.birth || {}).country || "",
           nationality: cur.nationality || "", height: cur.height || "",
-          career: (cur.career || []).map(k => ({ af: (k.team || {}).id || null, team: (k.team || {}).name || "", start: k.start || "", end: k.end || "" })), t: now };
+          career: (cur.career || []).map(k => ({ af: (k.team || {}).id || null, team: (k.team || {}).name || "", start: k.start || "", end: k.end || "" })), t: now, v: 2 };
         if (cur.photo && !(prev && prev.af === cur.id && prev.h && fs.existsSync(`cphoto/${cur.id}.webp`))) {
           const buf = Buffer.from(await (await fetch(cur.photo)).arrayBuffer());
           const h = crypto.createHash("md5").update(buf).digest("hex");
@@ -148,7 +154,8 @@ function matchPlayer(p, list) {
           if (buf.length > 500 && st.hashes[h] < 3) { fs.writeFileSync(`${OUT}/coach_${cur.id}.png`, buf); newPh++; }
         } else if (prev) st.coaches[id].h = prev.h;
       } else console.log(`  ${T.name}: 지금 감독을 못 찾음 (${ch.length}명 중)`);
-      if (!noEa.length) { ts.done = now; doneTeams++; console.log(`  ${T.name}: EA에 없는 선수 없음`); continue; }
+      if (onlyCoach) { console.log(`  ${T.name}: 감독만 다시 -> ${cur ? cur.name : "없음"}`); save(); continue; }
+      if (!noEa.length) { ts.done = now; doneTeams++; console.log(`  ${T.name}: EA에 없는 선수 없음`); save(); continue; }
       const sq = ((await af(`players/squads?team=${ts.af}`))[0] || {}).players || [];
       let got = 0; const miss = [];
       for (const p of noEa) {
