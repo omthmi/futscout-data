@@ -15,8 +15,10 @@ on:
         description: "위키 사진으로 만들 최대 선수 수"
         required: false
         default: "250"
-  schedule:
+  schedule:   # GitHub이 예약 실행을 가끔 건너뛰어서 하루 세 번 (하루 한도는 수집 프로그램이 알아서 지킴, 남은 게 없으면 금방 끝남)
     - cron: "17 10 * * *"
+    - cron: "47 15 * * *"
+    - cron: "37 21 * * *"
 permissions:
   contents: write
 concurrency:

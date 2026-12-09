@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "23 9 1 * *"
+    - cron: "23 15 2 * *"   # 1일 실행을 건너뛴 경우 대비
 permissions:
   contents: write
 concurrency:
