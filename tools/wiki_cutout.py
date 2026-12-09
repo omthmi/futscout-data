@@ -61,28 +61,52 @@ FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_de
 EYE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
 
 
-def face_box(rgb):
+def face_box(rgb, strict=True):
+    """strict: 눈까지 보이는 가장 큰 얼굴 / 느슨하게: 얼굴만 (선글라스·옆모습 등)"""
     g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    fs = FACE.detectMultiScale(g, scaleFactor=1.1, minNeighbors=6, minSize=(max(24, g.shape[1] // 20),) * 2)
+    fs = FACE.detectMultiScale(g, scaleFactor=1.1, minNeighbors=6 if strict else 4, minSize=(max(24, g.shape[1] // 20),) * 2)
     for f in sorted(fs, key=lambda f: -f[2] * f[3]):
         x, y, w, h = f
+        if not strict:
+            return f
         eyes = EYE.detectMultiScale(g[y:y + h // 2 + h // 8, x:x + w], scaleFactor=1.1, minNeighbors=4, minSize=(max(6, w // 10),) * 2)
         if len(eyes) >= 1:
             return f
     return None
 
 
+def head_from_alpha(a):
+    """얼굴을 못 찾을 때: 배경 지운 사람 모양에서 머리 위치를 어림 (맨 위 부분의 가운데, 머리 폭 = 위쪽 15% 줄들의 폭)"""
+    ys, xs = np.where(a > 40)
+    if len(ys) < 500:
+        return None
+    top, bot = ys.min(), ys.max()
+    band = a[top:top + max(8, int((bot - top) * 0.15))] > 40
+    cols = np.where(band.any(axis=0))[0]
+    if not len(cols):
+        return None
+    hw = max(10, cols.max() - cols.min())            # 머리 폭
+    cx = (cols.min() + cols.max()) / 2
+    return int(cx - hw / 2), int(top + hw * 0.15), int(hw), int(hw * 1.15)   # 얼굴 상자처럼 (x, y, w, h)
+
+
 def cutout(raw, session):
     """감독 사진과 같은 방식: 배경 제거 -> 얼굴 기준 머리·어깨 정사각형 -> 256px 투명. 얼굴을 못 찾거나 이상하면 None"""
     img = Image.open(io.BytesIO(raw)).convert("RGB")
-    fb = face_box(np.array(img))
-    if fb is None:
-        return None, "no face"
+    rgb = np.array(img)
     cut = remove(img, session=session)
     W, H = cut.size
+    alpha = np.array(cut)[:, :, 3]
+    fb, how = None, "ok"
+    for strict in (True, False):
+        f = face_box(rgb, strict)
+        if f is not None and (alpha[f[1]:f[1] + f[3], f[0]:f[0] + f[2]] > 40).mean() >= 0.6:
+            fb = f; how = "ok" if strict else "ok-loose"; break
+    if fb is None:
+        fb = head_from_alpha(alpha); how = "ok-shape"
+    if fb is None:
+        return None, "no face"
     x, y, w, h = fb
-    if (np.array(cut)[:, :, 3][y:y + h, x:x + w] > 40).mean() < 0.6:
-        return None, "face not on cut-out person"
     side, cx, top = int(h * 2.6), x + w / 2, int(y - h * 0.62)
     left = int(cx - side / 2)
     canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
@@ -90,7 +114,7 @@ def cutout(raw, session):
     cover = (np.array(canvas)[:, :, 3] > 40).mean()
     if not 0.2 <= cover <= 0.78:
         return None, f"coverage {cover:.2f}"
-    return canvas.resize((SIZE, SIZE), Image.LANCZOS), "ok"
+    return canvas.resize((SIZE, SIZE), Image.LANCZOS), how
 
 
 def main():
@@ -98,7 +122,8 @@ def main():
     st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
     now = time.time()
     todo = [pid for pid in ix.get("none", []) if not os.path.exists(os.path.join(PDIR, pid + ".webp"))
-            and not (pid in st and now - st[pid].get("t", 0) < RETRY_DAYS * 86400)][:MAX]
+            and not (pid in st and now - st[pid].get("t", 0) < RETRY_DAYS * 86400
+                     and not (st[pid].get("v", 1) < 2 and st[pid].get("res", "") != "no photo"))][:MAX]
     print(f"wiki cutout: none {len(ix.get('none', []))}, todo now {len(todo)}")
     session, stats = new_session("u2net_human_seg"), {}
     os.makedirs(PDIR, exist_ok=True)
@@ -115,7 +140,7 @@ def main():
                     im.save(os.path.join(PDIR, pid + ".webp"), "WEBP", quality=82, method=6)
         except Exception as e:  # noqa: BLE001
             res = f"error {str(e)[:60]}"; name = st.get(pid, {}).get("name", "")
-        st[pid] = {"t": now, "name": name, "res": res}
+        st[pid] = {"t": now, "name": name, "res": res, "v": 2}
         stats[res.split(" ")[0]] = stats.get(res.split(" ")[0], 0) + 1
         if k % 25 == 0:
             print(f"  {k}/{len(todo)} {stats}")
@@ -123,6 +148,14 @@ def main():
         time.sleep(0.3)
     json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"WIKI_CUTOUT {stats}")
+    made = [pid for pid in todo if st[pid]["res"].startswith("ok")]
+    if made and "--montage" in sys.argv:   # 확인용 한 장 (카드 노란 바탕 위)
+        t = 96; cols = 12; rows = (len(made) + cols - 1) // cols
+        m = Image.new("RGB", (cols * t, rows * t), (255, 255, 255))
+        for k, pid in enumerate(made):
+            bg = Image.new("RGBA", (t, t), (254, 243, 199, 255)); bg.alpha_composite(Image.open(os.path.join(PDIR, pid + ".webp")).convert("RGBA").resize((t, t)))
+            m.paste(bg.convert("RGB"), ((k % cols) * t, (k // cols) * t))
+        m.save(sys.argv[sys.argv.index("--montage") + 1])
 
 
 if __name__ == "__main__":
