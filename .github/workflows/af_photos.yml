@@ -34,9 +34,9 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           AF_MAX: ${{ github.event.inputs.max }}
         run: node tools/af_collect.js
-      - name: webp로 줄이기
+      - name: 배경 지우고 webp로 줄이기
         run: |
-          pip install -q pillow
+          pip install -q pillow "rembg[cpu]"
           python tools/af_photos_webp.py
       - name: 바뀌었으면 커밋
         run: |

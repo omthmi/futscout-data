@@ -141,10 +141,12 @@ function matchPlayer(p, list) {
           birth: (cur.birth || {}).date || "", birthPlace: (cur.birth || {}).place || "", birthCountry: (cur.birth || {}).country || "",
           nationality: cur.nationality || "", height: cur.height || "",
           career: (cur.career || []).map(k => ({ af: (k.team || {}).id || null, team: (k.team || {}).name || "", start: k.start || "", end: k.end || "" })), t: now };
-        if (cur.photo && !(prev && prev.af === cur.id && fs.existsSync(`cphoto/${cur.id}.webp`))) {
+        if (cur.photo && !(prev && prev.af === cur.id && prev.h && fs.existsSync(`cphoto/${cur.id}.webp`))) {
           const buf = Buffer.from(await (await fetch(cur.photo)).arrayBuffer());
-          if (buf.length > 500) { fs.writeFileSync(`${OUT}/coach_${cur.id}.png`, buf); newPh++; }
-        }
+          const h = crypto.createHash("md5").update(buf).digest("hex");
+          st.hashes[h] = (st.hashes[h] || 0) + 1; st.coaches[id].h = h;
+          if (buf.length > 500 && st.hashes[h] < 3) { fs.writeFileSync(`${OUT}/coach_${cur.id}.png`, buf); newPh++; }
+        } else if (prev) st.coaches[id].h = prev.h;
       } else console.log(`  ${T.name}: 지금 감독을 못 찾음 (${ch.length}명 중)`);
       if (!noEa.length) { ts.done = now; doneTeams++; console.log(`  ${T.name}: EA에 없는 선수 없음`); continue; }
       const sq = ((await af(`players/squads?team=${ts.af}`))[0] || {}).players || [];
@@ -176,10 +178,12 @@ function matchPlayer(p, list) {
   }
   // 기본 그림(여러 선수 같은 그림)으로 밝혀진 사진은 지움
   for (const [pid, v] of Object.entries(st.players)) if (st.hashes[v.h] >= 3) { delete st.players[pid]; try { fs.unlinkSync(`${OUT}/${pid}.png`); } catch (e) {} try { fs.unlinkSync(`pphoto/${pid}.webp`); } catch (e) {} }
+  // 감독 사진도 같은 그림이 여러 명 = "사진 없음" 그림 -> 지움
+  for (const c of Object.values(st.coaches)) if (c.h && st.hashes[c.h] >= 3) { try { fs.unlinkSync(`${OUT}/coach_${c.af}.png`); } catch (e) {} try { fs.unlinkSync(`cphoto/${c.af}.webp`); } catch (e) {} }
   fs.writeFileSync(STATE_F, JSON.stringify(st));
   // 앱이 받는 감독 정보 (ESPN 팀 번호 -> 감독)
   const coachesOut = {};
-  for (const [tid, c] of Object.entries(st.coaches)) coachesOut[tid] = Object.assign({}, c, { photo: fs.existsSync(`cphoto/${c.af}.webp`) || fs.existsSync(`${OUT}/coach_${c.af}.png`) ? `cphoto/${c.af}.webp` : "" });
+  for (const [tid, c] of Object.entries(st.coaches)) coachesOut[tid] = Object.assign({}, c, { photo: !(c.h && st.hashes[c.h] >= 3) && (fs.existsSync(`cphoto/${c.af}.webp`) || fs.existsSync(`${OUT}/coach_${c.af}.png`)) ? `cphoto/${c.af}.webp` : "" });
   fs.writeFileSync("coaches.json", JSON.stringify({ generated: new Date().toISOString().slice(0, 10), coaches: coachesOut }));
   const left = Object.keys(W.FS_DATA.WD.teams).filter(id => !(st.teams[id] && st.teams[id].done && now - st.teams[id].done < REFRESH_DAYS * 864e5)).length;
   console.log(`AF_SUMMARY calls ${calls} teams ${doneTeams} noEa ${noEaTotal} matched ${matched} newPhotos ${newPh} teamsLeft ${left}`);
