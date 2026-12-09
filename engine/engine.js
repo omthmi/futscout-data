@@ -452,7 +452,12 @@
     // 미리 만든 표에 있는 선수는 바로 (직접 고른 연결은 그대로 우선)
     const ix = await eaIndex(4000);
     if (ix) {
-      for (const p of persons) { if (p.id in manual) continue; const e = ixGet(ix, String(p.id).replace(/^e/, "")); if (e) result[p.id] = e; }
+      if (!ix.noneSet) ix.noneSet = new Set(ix.none || []);
+      for (const p of persons) {
+        if (p.id in manual) continue;
+        const id = String(p.id).replace(/^e/, ""), e = ixGet(ix, id);
+        if (e) result[p.id] = e; else if (ix.noneSet.has(id)) result[p.id] = null;   // 표 만들 때 찾아봤지만 EA에 없던 선수
+      }
       if (tid && !EA.teamMap[tid] && ix.teamMap[tid]) { EA.teamMap[tid] = ix.teamMap[tid]; EA.saveTeamMap(); }
       if ([...needIds].every(id => id in result)) return result;
     }
@@ -1714,6 +1719,7 @@
     const pid = `e${aid}`, link = EA.links[pid], eaTid = teamId ? EA.teamMap[`es${teamId}`] : null;
     if (link && link.manual) return link.ea ? EA.findPlayer(link.ea) : null;
     const ix = await eaIndex(3000); const fromIx = ixGet(ix, aid); if (fromIx) return fromIx;
+    if (ix && (ix.none || []).includes(String(aid)) && !link) return null;
     if (link) { if (link.ea) return EA.findPlayer(link.ea); if (link.none) return null; }
     const person = { id: pid, display: name, full: name, first, last, dob };
     if (eaTid) {
