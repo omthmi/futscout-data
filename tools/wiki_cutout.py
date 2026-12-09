@@ -33,6 +33,11 @@ def espn_person(pid):
     d = get(f"https://site.web.api.espn.com/apis/common/v3/sports/soccer/athletes/{pid}")
     a = d.get("athlete") or {}
     y = (a.get("dateOfBirth") or "")[:4]
+    if not y.isdigit():   # ESPN 표기: "31/8/1993" 또는 나이만
+        m = str(a.get("displayDOB") or "").split("/")
+        y = m[-1] if len(m) == 3 else ""
+    if not y.isdigit() and str(a.get("age") or "").isdigit():
+        y = str(time.gmtime().tm_year - int(a["age"]))
     return a.get("displayName") or a.get("fullName") or "", int(y) if y.isdigit() else None
 
 
@@ -51,9 +56,9 @@ def entities(ids):
 
 
 def same_person(ent, year):
-    """태어난 해가 ESPN과 1년 넘게 다르면 다른 사람 (ESPN 생일이 없으면 그대로 믿음)"""
+    """태어난 해가 둘 다 있고 1년 안에서 같아야 같은 사람으로 봄 (하나라도 모르면 쓰지 않음 - 엉뚱한 사람보다 실루엣이 나음)"""
     by = born_year(ent)
-    return year is None or by is None or abs(by - year) <= 1
+    return year is not None and by is not None and abs(by - year) <= 1
 
 
 def photo_url(name, year):
@@ -64,7 +69,7 @@ def photo_url(name, year):
     for pg in (d.get("query") or {}).get("pages") or []:
         if pg.get("thumbnail") and any(w in (pg.get("description") or "").lower() for w in ("football", "soccer")):
             qid = (pg.get("pageprops") or {}).get("wikibase_item")
-            if not qid or same_person(entities([qid]).get(qid), year):
+            if qid and same_person(entities([qid]).get(qid), year):
                 return pg["thumbnail"]["source"]
     q = urllib.parse.urlencode({"action": "wbsearchentities", "format": "json", "search": name, "language": "en", "type": "item", "limit": 5})
     sr = get("https://www.wikidata.org/w/api.php?" + q).get("search") or []
@@ -128,7 +133,7 @@ def main():
     st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
     now = time.time()
     for pid, v in st.items():   # 예전 방식(v<3)으로 만든 사진은 지우고 다시
-        if v.get("v", 1) < 4 and v.get("res", "") != "no photo":
+        if v.get("v", 1) < 5 and v.get("res", "") != "no photo":
             if v.get("res", "").startswith("ok") and os.path.exists(os.path.join(PDIR, pid + ".webp")) and not v.get("af"):
                 os.remove(os.path.join(PDIR, pid + ".webp"))
             v["t"] = 0
@@ -150,7 +155,7 @@ def main():
                     im.save(os.path.join(PDIR, pid + ".webp"), "WEBP", quality=82, method=6)
         except Exception as e:  # noqa: BLE001
             res = f"error {str(e)[:60]}"; name = st.get(pid, {}).get("name", "")
-        st[pid] = {"t": now, "name": name, "res": res, "v": 4}
+        st[pid] = {"t": now, "name": name, "res": res, "v": 5}
         stats[res.split(" ")[0]] = stats.get(res.split(" ")[0], 0) + 1
         if k % 25 == 0:
             print(f"  {k}/{len(todo)} {stats}")
