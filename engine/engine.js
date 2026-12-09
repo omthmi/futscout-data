@@ -408,6 +408,22 @@
     }
     return best ? best[1] : null;
   }
+  // ---- 미리 만든 EA 표 (futscout-data/ea_index.json, 한 달에 한 번 GitHub이 245팀 ESPN↔EA 짝짓기를 끝내 둠) ----
+  // ESPN 선수 번호 -> EA 능력치. 여기 있는 선수는 EA 사이트에 접속하지 않고 바로 씀. 하루에 한 번 새 표가 있는지 확인
+  const EAIX = { v: null, p: null };
+  async function eaIndex(wait) {
+    if (window.FS_NO_PREBUILT) return null;   // 표를 만드는 쪽(GitHub)에서는 쓰지 않음
+    if (!EAIX.v) { const sv = Store.get("ea_index", null); if (sv) EAIX.v = sv; }
+    if ((!EAIX.v || now() - (EAIX.v.checked || 0) > 24 * 3600) && !EAIX.p) EAIX.p = (async () => {
+      try {
+        const d = JSON.parse(await httpGet("https://raw.githubusercontent.com/omthmi/futscout-data/main/ea_index.json?t=" + Math.floor(now() / 3600), {}, 30000));
+        if (d && d.players) { EAIX.v = { checked: now(), generated: d.generated, players: d.players, teamMap: d.teamMap || {} }; Store.set("ea_index", EAIX.v); }
+      } catch (e) { log("ea index fail", e); if (EAIX.v) EAIX.v.checked = now() - 23 * 3600; else EAIX.v = { checked: now() - 23 * 3600, players: {}, teamMap: {} }; }
+      finally { EAIX.p = null; }
+    })();
+    if (wait && EAIX.p && !(EAIX.v && EAIX.v.generated)) await Promise.race([EAIX.p, new Promise(r => setTimeout(r, wait))]);
+    return EAIX.v && EAIX.v.generated ? EAIX.v : null;
+  }
   async function resolveTeam(srcTeam, leagueId, persons, needIds, fast, state) {
     const tid = String(srcTeam.id || "");
     const result = {}, manual = {};
@@ -415,7 +431,14 @@
     for (const [pid, lk] of Object.entries(manual)) {
       if (lk.ea) { const ea = EA.findPlayer(lk.ea); if (ea) result[pid] = ea; } else result[pid] = null;
     }
-    const auto = persons.filter(p => !(p.id in manual));
+    // 미리 만든 표에 있는 선수는 바로 (직접 고른 연결은 그대로 우선)
+    const ix = await eaIndex(4000);
+    if (ix) {
+      for (const p of persons) { if (p.id in manual) continue; const e = ix.players[String(p.id).replace(/^e/, "")]; if (e) result[p.id] = e; }
+      if (tid && !EA.teamMap[tid] && ix.teamMap[tid]) { EA.teamMap[tid] = ix.teamMap[tid]; EA.saveTeamMap(); }
+      if ([...needIds].every(id => id in result)) return result;
+    }
+    const auto = persons.filter(p => !(p.id in manual) && !(p.id in result));
     const nDob = auto.filter(p => p.dob != null).length;
     const goodEnough = m => {
       const vals = Object.values(m), eq = vals.filter(v => v[1] === "eq").length;
@@ -1671,7 +1694,9 @@
   // ---- 선수 프로필 ----
   async function playerEa(aid, name, first, last, dob, teamId) {
     const pid = `e${aid}`, link = EA.links[pid], eaTid = teamId ? EA.teamMap[`es${teamId}`] : null;
-    if (link) { if (link.ea) return EA.findPlayer(link.ea); if (link.manual || link.none) return null; }
+    if (link && link.manual) return link.ea ? EA.findPlayer(link.ea) : null;
+    const ix = await eaIndex(3000); if (ix && ix.players[String(aid)]) return ix.players[String(aid)];
+    if (link) { if (link.ea) return EA.findPlayer(link.ea); if (link.none) return null; }
     const person = { id: pid, display: name, full: name, first, last, dob };
     if (eaTid) {
       const squad = (await EA.squad(eaTid, true)) || [];
