@@ -9,7 +9,7 @@ eval(fs.readFileSync("engine/engine_data.js", "utf8").replace("window.FS_DATA", 
 eval(fs.readFileSync("engine/engine.js", "utf8"));
 const E = W.FSEngine;
 (async () => {
-  const ids = Object.keys(W.FS_DATA.WD.teams), players = {}, stats = [];
+  const ids = Object.keys(W.FS_DATA.WD.teams), players = {}, none = new Set(), stats = [];
   let i = 0, done = 0, total = 0, withEa = 0;
   await Promise.all(Array.from({ length: 3 }, async () => {
     while (i < ids.length) {
@@ -18,7 +18,7 @@ const E = W.FSEngine;
         const t = await E.handle(`/api/team?id=${id}`);
         const mem = (t.squad || []).flatMap(g => g.members);
         let n = 0;
-        for (const m of mem) if (m.ea && m.fmId) { players[m.fmId] = m.ea; n++; }
+        for (const m of mem) { if (!m.fmId) continue; if (m.ea) { players[m.fmId] = m.ea; n++; } else none.add(String(m.fmId)); }
         total += mem.length; withEa += n; done++;
         stats.push(`${t.team.name}: ${n}/${mem.length}`);
       } catch (e) { stats.push(`${id} 실패: ${e.message}`); }
@@ -37,7 +37,8 @@ const E = W.FSEngine;
     if (x.name === (x.common || `${x.first} ${x.last}`.trim())) delete x.name;
     packed[pid] = x;
   }
-  const out = { v: 2, generated: new Date().toISOString().slice(0, 10), keys, flags, logos, styles, players: packed, teamMap };
+  // none: 짝짓기를 해 봤지만 EA에 없는 선수 (앱이 다시 찾느라 느려지지 않게)
+  const out = { v: 2, generated: new Date().toISOString().slice(0, 10), keys, flags, logos, styles, players: packed, none: [...none].filter(id => !packed[id]), teamMap };
   const prev = fs.existsSync("ea_index.json") ? JSON.parse(fs.readFileSync("ea_index.json", "utf8")) : null;
   // 이번에 EA가 막혀 거의 못 찾았으면 지난 표를 지우지 않음
   if (prev && Object.keys(players).length < Object.keys(prev.players || {}).length * 0.7) {
