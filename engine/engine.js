@@ -417,12 +417,27 @@
     if ((!EAIX.v || now() - (EAIX.v.checked || 0) > 24 * 3600) && !EAIX.p) EAIX.p = (async () => {
       try {
         const d = JSON.parse(await httpGet("https://raw.githubusercontent.com/omthmi/futscout-data/main/ea_index.json?t=" + Math.floor(now() / 3600), {}, 30000));
-        if (d && d.players) { EAIX.v = { checked: now(), generated: d.generated, players: d.players, teamMap: d.teamMap || {} }; Store.set("ea_index", EAIX.v); }
+        if (d && d.players) { EAIX.v = Object.assign({}, d, { checked: now() }); EAIX.memo = {}; Store.set("ea_index", EAIX.v); }
       } catch (e) { log("ea index fail", e); if (EAIX.v) EAIX.v.checked = now() - 23 * 3600; else EAIX.v = { checked: now() - 23 * 3600, players: {}, teamMap: {} }; }
       finally { EAIX.p = null; }
     })();
     if (wait && EAIX.p && !(EAIX.v && EAIX.v.generated)) await Promise.race([EAIX.p, new Promise(r => setTimeout(r, wait))]);
     return EAIX.v && EAIX.v.generated ? EAIX.v : null;
+  }
+  // 표의 한 선수 -> 앱이 쓰는 EA 모양(compactEa)으로 되돌림 (v2: 능력치 숫자 배열·국기/로고/스타일 사전)
+  function ixGet(ix, espnId) {
+    const raw = ix && ix.players[String(espnId)];
+    if (!raw) return null;
+    if (ix.v !== 2) return raw;
+    const memo = EAIX.memo || (EAIX.memo = {});
+    if (memo[espnId]) return memo[espnId];
+    const e = Object.assign({}, raw), attrs = {};
+    (ix.keys || []).forEach((k, i) => { const v = (raw.attrs || [])[i]; if (v != null) attrs[k] = v; });
+    e.attrs = attrs;
+    e.styles = (raw.styles || []).map(([label, plus]) => ({ label, desc: ((ix.styles || {})[label] || [])[0] || "", img: ((ix.styles || {})[label] || [])[1] || "", plus: !!plus }));
+    e.nationFlag = (ix.flags || {})[e.nation] || ""; e.teamLogo = (ix.logos || {})[e.teamId] || "";
+    if (!e.name) e.name = e.common || `${e.first} ${e.last}`.trim();
+    return (memo[espnId] = e);
   }
   async function resolveTeam(srcTeam, leagueId, persons, needIds, fast, state) {
     const tid = String(srcTeam.id || "");
@@ -434,7 +449,7 @@
     // 미리 만든 표에 있는 선수는 바로 (직접 고른 연결은 그대로 우선)
     const ix = await eaIndex(4000);
     if (ix) {
-      for (const p of persons) { if (p.id in manual) continue; const e = ix.players[String(p.id).replace(/^e/, "")]; if (e) result[p.id] = e; }
+      for (const p of persons) { if (p.id in manual) continue; const e = ixGet(ix, String(p.id).replace(/^e/, "")); if (e) result[p.id] = e; }
       if (tid && !EA.teamMap[tid] && ix.teamMap[tid]) { EA.teamMap[tid] = ix.teamMap[tid]; EA.saveTeamMap(); }
       if ([...needIds].every(id => id in result)) return result;
     }
@@ -1695,7 +1710,7 @@
   async function playerEa(aid, name, first, last, dob, teamId) {
     const pid = `e${aid}`, link = EA.links[pid], eaTid = teamId ? EA.teamMap[`es${teamId}`] : null;
     if (link && link.manual) return link.ea ? EA.findPlayer(link.ea) : null;
-    const ix = await eaIndex(3000); if (ix && ix.players[String(aid)]) return ix.players[String(aid)];
+    const ix = await eaIndex(3000); const fromIx = ixGet(ix, aid); if (fromIx) return fromIx;
     if (link) { if (link.ea) return EA.findPlayer(link.ea); if (link.none) return null; }
     const person = { id: pid, display: name, full: name, first, last, dob };
     if (eaTid) {
