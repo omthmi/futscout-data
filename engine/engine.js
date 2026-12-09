@@ -416,7 +416,10 @@
     if (!EAIX.v) { const sv = Store.get("ea_index", null); if (sv) EAIX.v = sv; }
     if ((!EAIX.v || now() - (EAIX.v.checked || 0) > 24 * 3600) && !EAIX.p) EAIX.p = (async () => {
       try {
-        const d = JSON.parse(await httpGet("https://raw.githubusercontent.com/omthmi/futscout-data/main/ea_index.json?t=" + Math.floor(now() / 3600), {}, 30000));
+        const base = "https://raw.githubusercontent.com/omthmi/futscout-data/main/", tq = "?t=" + Math.floor(now() / 3600);
+        const meta = JSON.parse(await httpGet(base + "ea_index_meta.json" + tq, {}, 15000));   // 작은 파일로 새 표가 있는지만 확인
+        if (EAIX.v && EAIX.v.generated && meta && meta.generated === EAIX.v.generated) { EAIX.v.checked = now(); Store.set("ea_index", EAIX.v); return; }
+        const d = JSON.parse(await httpGet(base + "ea_index.json" + tq, {}, 60000));
         if (d && d.players) { EAIX.v = Object.assign({}, d, { checked: now() }); EAIX.memo = {}; Store.set("ea_index", EAIX.v); }
       } catch (e) { log("ea index fail", e); if (EAIX.v) EAIX.v.checked = now() - 23 * 3600; else EAIX.v = { checked: now() - 23 * 3600, players: {}, teamMap: {} }; }
       finally { EAIX.p = null; }
