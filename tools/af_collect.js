@@ -191,7 +191,9 @@ function matchPlayer(p, list) {
   // 앱이 받는 감독 정보 (ESPN 팀 번호 -> 감독)
   const coachesOut = {};
   for (const [tid, c] of Object.entries(st.coaches)) coachesOut[tid] = Object.assign({}, c, { photo: !(c.h && st.hashes[c.h] >= 3) && (fs.existsSync(`cphoto/${c.af}.webp`) || fs.existsSync(`${OUT}/coach_${c.af}.png`)) ? `cphoto/${c.af}.webp` : "" });
-  fs.writeFileSync("coaches.json", JSON.stringify({ generated: new Date().toISOString().slice(0, 10), coaches: coachesOut }));
+  // API-Football 팀 번호 -> ESPN 팀 번호 (감독 경력에서 우리 앱 팀 페이지로 이동할 때)
+  const teamsOut = {}; for (const [tid, t] of Object.entries(st.teams)) if (t.af) teamsOut[t.af] = tid;
+  fs.writeFileSync("coaches.json", JSON.stringify({ generated: new Date().toISOString().slice(0, 10), coaches: coachesOut, teams: teamsOut }));
   const left = Object.keys(W.FS_DATA.WD.teams).filter(id => !(st.teams[id] && st.teams[id].done && now - st.teams[id].done < REFRESH_DAYS * 864e5)).length;
   console.log(`AF_SUMMARY calls ${calls} teams ${doneTeams} noEa ${noEaTotal} matched ${matched} newPhotos ${newPh} teamsLeft ${left}`);
   process.exit(0);
