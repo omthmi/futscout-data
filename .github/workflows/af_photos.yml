@@ -18,7 +18,7 @@ on:
   schedule:   # GitHub이 예약 실행을 가끔 건너뛰어서 하루 세 번 (하루 한도는 수집 프로그램이 알아서 지킴, 남은 게 없으면 금방 끝남)
     - cron: "17 10 * * *"
     - cron: "47 15 * * *"
-    - cron: "37 21 * * *"
+    - cron: "37 0 * * *"    # 한도가 UTC 자정(PT 오후 4시)에 채워진 직후 = PT 오후 4:37
 permissions:
   contents: write
 concurrency:
