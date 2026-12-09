@@ -11,6 +11,10 @@ on:
         description: "이번에 쓸 최대 호출 수 (비우면 남은 만큼)"
         required: false
         default: ""
+      wiki:
+        description: "위키 사진으로 만들 최대 선수 수"
+        required: false
+        default: "250"
   schedule:
     - cron: "17 10 * * *"
 permissions:
@@ -34,10 +38,14 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           AF_MAX: ${{ github.event.inputs.max }}
         run: node tools/af_collect.js
-      - name: 배경 지우고 webp로 줄이기
+      - name: 위키 사진 -> EA 카드처럼 (API-Football에도 없는 선수)
+        env:
+          WIKI_MAX: ${{ github.event.inputs.wiki || '250' }}
         run: |
-          pip install -q pillow "rembg[cpu]"
-          python tools/af_photos_webp.py
+          pip install -q pillow "rembg[cpu]" "opencv-python-headless<5"   # OpenCV 5부터 얼굴 검출기가 빠짐
+          python tools/wiki_cutout.py
+      - name: API-Football 사진 배경 지우고 webp로 + 목록
+        run: python tools/af_photos_webp.py
       - name: 바뀌었으면 커밋
         run: |
           git add -A pphoto cphoto player_photos.json coaches.json state
