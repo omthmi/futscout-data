@@ -57,37 +57,23 @@ def photo_url(name):
     return ""
 
 
-FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-EYE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
+# 얼굴 찾기: OpenCV YuNet (딥러닝 얼굴 검출, 예전 Haar 방식은 옷 무늬를 얼굴로 보는 일이 있었음)
+YUNET = os.path.join(ROOT, "state", "face_yunet.onnx")
 
 
-def face_box(rgb, strict=True):
-    """strict: 눈까지 보이는 가장 큰 얼굴 / 느슨하게: 얼굴만 (선글라스·옆모습 등)"""
-    g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    fs = FACE.detectMultiScale(g, scaleFactor=1.1, minNeighbors=6 if strict else 4, minSize=(max(24, g.shape[1] // 20),) * 2)
-    for f in sorted(fs, key=lambda f: -f[2] * f[3]):
-        x, y, w, h = f
-        if not strict:
-            return f
-        eyes = EYE.detectMultiScale(g[y:y + h // 2 + h // 8, x:x + w], scaleFactor=1.1, minNeighbors=4, minSize=(max(6, w // 10),) * 2)
-        if len(eyes) >= 1:
-            return f
-    return None
-
-
-def head_from_alpha(a):
-    """얼굴을 못 찾을 때: 배경 지운 사람 모양에서 머리 위치를 어림 (맨 위 부분의 가운데, 머리 폭 = 위쪽 15% 줄들의 폭)"""
-    ys, xs = np.where(a > 40)
-    if len(ys) < 500:
+def face_box(rgb):
+    """가장 확실한 얼굴 하나 (x, y, w, h). 점수 0.85 미만이면 None"""
+    h0, w0 = rgb.shape[:2]
+    det = cv2.FaceDetectorYN.create(YUNET, "", (w0, h0), 0.85, 0.3, 50)
+    _, faces = det.detect(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    if faces is None or not len(faces):
         return None
-    top, bot = ys.min(), ys.max()
-    band = a[top:top + max(8, int((bot - top) * 0.15))] > 40
-    cols = np.where(band.any(axis=0))[0]
-    if not len(cols):
+    f = max(faces, key=lambda r: r[14] * r[2] * r[3])   # 점수 x 크기
+    x, y, w, h = [int(v) for v in f[:4]]
+    if w < max(20, w0 // 30):
         return None
-    hw = max(10, cols.max() - cols.min())            # 머리 폭
-    cx = (cols.min() + cols.max()) / 2
-    return int(cx - hw / 2), int(top + hw * 0.15), int(hw), int(hw * 1.15)   # 얼굴 상자처럼 (x, y, w, h)
+    # YuNet 상자는 이마 위가 빠져서 조금 크게 (예전 방식 상자와 비슷하게)
+    return x - int(w * 0.08), y - int(h * 0.12), int(w * 1.16), int(h * 1.12)
 
 
 def cutout(raw, session):
@@ -97,22 +83,18 @@ def cutout(raw, session):
     cut = remove(img, session=session)
     W, H = cut.size
     alpha = np.array(cut)[:, :, 3]
-    fb, how = None, "ok"
-    for strict in (True, False):
-        f = face_box(rgb, strict)
-        if f is not None and (alpha[f[1]:f[1] + f[3], f[0]:f[0] + f[2]] > 40).mean() >= 0.6:
-            fb = f; how = "ok" if strict else "ok-loose"; break
-    if fb is None:
-        fb = head_from_alpha(alpha); how = "ok-shape"
+    fb, how = face_box(rgb), "ok"
     if fb is None:
         return None, "no face"
     x, y, w, h = fb
-    side, cx, top = int(h * 2.6), x + w / 2, int(y - h * 0.62)
+    if (alpha[max(0, y):y + h, max(0, x):x + w] > 40).mean() < 0.6:
+        return None, "face not on cut-out person"
+    side, cx, top = int(h * 2.2), x + w / 2, int(y - h * 0.42)   # EA 사진처럼 머리가 크게, 위 여백 조금
     left = int(cx - side / 2)
     canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     canvas.paste(cut.crop((max(0, left), max(0, top), min(W, left + side), min(H, top + side))), (max(0, -left), max(0, -top)))
     cover = (np.array(canvas)[:, :, 3] > 40).mean()
-    if not 0.2 <= cover <= 0.78:
+    if not 0.08 <= cover <= 0.8:
         return None, f"coverage {cover:.2f}"
     return canvas.resize((SIZE, SIZE), Image.LANCZOS), how
 
@@ -121,9 +103,13 @@ def main():
     ix = json.load(open(os.path.join(ROOT, "ea_index.json"), encoding="utf-8"))
     st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
     now = time.time()
+    for pid, v in st.items():   # 예전 방식(v<3)으로 만든 사진은 지우고 다시
+        if v.get("v", 1) < 3 and v.get("res", "") != "no photo":
+            if v.get("res", "").startswith("ok") and os.path.exists(os.path.join(PDIR, pid + ".webp")) and not v.get("af"):
+                os.remove(os.path.join(PDIR, pid + ".webp"))
+            v["t"] = 0
     todo = [pid for pid in ix.get("none", []) if not os.path.exists(os.path.join(PDIR, pid + ".webp"))
-            and not (pid in st and now - st[pid].get("t", 0) < RETRY_DAYS * 86400
-                     and not (st[pid].get("v", 1) < 2 and st[pid].get("res", "") != "no photo"))][:MAX]
+            and not (pid in st and now - st[pid].get("t", 0) < RETRY_DAYS * 86400)][:MAX]
     print(f"wiki cutout: none {len(ix.get('none', []))}, todo now {len(todo)}")
     session, stats = new_session("u2net_human_seg"), {}
     os.makedirs(PDIR, exist_ok=True)
@@ -140,7 +126,7 @@ def main():
                     im.save(os.path.join(PDIR, pid + ".webp"), "WEBP", quality=82, method=6)
         except Exception as e:  # noqa: BLE001
             res = f"error {str(e)[:60]}"; name = st.get(pid, {}).get("name", "")
-        st[pid] = {"t": now, "name": name, "res": res, "v": 2}
+        st[pid] = {"t": now, "name": name, "res": res, "v": 3}
         stats[res.split(" ")[0]] = stats.get(res.split(" ")[0], 0) + 1
         if k % 25 == 0:
             print(f"  {k}/{len(todo)} {stats}")

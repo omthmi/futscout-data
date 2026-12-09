@@ -42,7 +42,8 @@ jobs:
         env:
           WIKI_MAX: ${{ github.event.inputs.wiki || '250' }}
         run: |
-          pip install -q pillow "rembg[cpu]" "opencv-python-headless<5"   # OpenCV 5부터 얼굴 검출기가 빠짐
+          pip install -q pillow "rembg[cpu]" "opencv-python-headless<5"
+          [ -f state/face_yunet.onnx ] || curl -sL -o state/face_yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
           python tools/wiki_cutout.py --montage state/wiki_montage.png
       - name: API-Football 사진 배경 지우고 webp로 + 목록
         run: python tools/af_photos_webp.py
