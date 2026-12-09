@@ -962,7 +962,7 @@
       const c = cOf(side), tm = c.team || {};
       const cc = cacheInfo(`coach4_${T[side].id}`, COACH_TTL);
       sides[side] = {
-        coach: cc.v || null, coachStale: !cc.fresh, changes,
+        coach: await coachPlus(cc.v || null, T[side].id), coachStale: !cc.fresh, changes,
         team: { id: T[side].id, name: tm.displayName || "", short: tm.shortDisplayName || tm.displayName || "",
                 logo: ((tm.logos || [])[0] || {}).href || tm.logo || ES_TEAM_IMG(T[side].id), score: live ? (c.score ?? "") : "" },
         formation: r.formation || "", predicted, starters, bench, injuries: [],
@@ -1351,6 +1351,62 @@
     const f = ((((((ent || {}).claims || {}).P18 || [])[0] || {}).mainsnak || {}).datavalue || {}).value;
     return f ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(String(f).replace(/ /g, "_"))}?width=${width}` : "";
   }
+  // ---- 공개 데이터 저장소(omthmi/futscout-data): GitHub Actions가 모아 둔 감독 정보·선수 사진 ----
+  // 앱을 다시 깔지 않아도 새 자료를 받음. 저장해 둔 것을 먼저 쓰고, 6시간마다 새로 확인
+  const DATA_BASE = "https://raw.githubusercontent.com/omthmi/futscout-data/main/";
+  const REMOTE = { v: null, p: null };
+  async function remoteData(wait) {
+    if (!REMOTE.v) { const sv = Store.get("remote_data", null); if (sv) REMOTE.v = sv; }
+    const stale = !REMOTE.v || now() - (REMOTE.v.t || 0) > 6 * 3600;
+    if (stale && !REMOTE.p) REMOTE.p = (async () => {
+      try {
+        const [c, ph] = await Promise.all(["coaches.json", "player_photos.json"].map(async f => JSON.parse(await httpGet(DATA_BASE + f + "?t=" + Math.floor(now() / 3600), {}, 15000))));
+        REMOTE.v = { t: now(), coaches: (c && c.coaches) || {}, teams: (c && c.teams) || {}, photos: (ph && ph.files) || {} };
+        Store.set("remote_data", REMOTE.v);
+      } catch (e) { log("remote data fail", e); if (!REMOTE.v) REMOTE.v = { t: now() - 6 * 3600 + 600, coaches: {}, photos: {} }; }   // 실패하면 10분 뒤 다시
+      finally { REMOTE.p = null; }
+    })();
+    if (wait && REMOTE.p && !REMOTE.v) await Promise.race([REMOTE.p, new Promise(r => setTimeout(r, wait))]);
+    return REMOTE.v || { coaches: {}, photos: {} };
+  }
+  // 감독 페이지: 감독(위키+API-Football) + 팀 + 이번 시즌 이 감독의 성적(ESPN 경기 결과로 계산)
+  async function coachPage(teamId) {
+    const t = await teamDetail(teamId, true);
+    const T = t.team || {};
+    const coach = await coachPlus(await coachOf(teamId, T.name || ""), teamId);
+    const R = await remoteData(3000);
+    let since = "";
+    if (coach && coach.af) {
+      const myAf = Object.keys(R.teams || {}).find(k => String(R.teams[k]) === String(teamId));
+      const cur = (coach.af.career || []).filter(k => !k.end && (!myAf || String(k.af) === myAf)).sort((x, y) => (y.start || "").localeCompare(x.start || ""))[0];
+      since = (cur && cur.start) || "";
+    }
+    const rec = { W: 0, D: 0, L: 0, gf: 0, ga: 0, n: 0 }, recent = [];
+    for (const f of (t.fixtures || [])) {
+      if (f.status !== "FT" || (since && (f.dateUtc || "") < since)) continue;
+      const home = f.home.id === String(teamId), my = +(home ? f.home.score : f.away.score), op = +(home ? f.away.score : f.home.score);
+      if (!isFinite(my) || !isFinite(op)) continue;
+      const r = my > op ? "W" : my < op ? "L" : "D";
+      rec[r]++; rec.gf += my; rec.ga += op; rec.n++;
+      recent.push({ id: f.id, leagueId: f.leagueId, tournament: f.tournament, dateUtc: f.dateUtc, res: r, score: `${my}-${op}`, opp: home ? f.away : f.home, home });
+    }
+    const teams = {}; for (const [af, es] of Object.entries(R.teams || {})) teams[af] = es;
+    return { coach, team: { id: String(teamId), name: T.name, logo: T.logo, color: T.color, fontColor: T.fontColor, leagueName: T.leagueName },
+             since, record: rec, recent: recent.slice(-10).reverse(), teams };
+  }
+  // 위키에서 찾은 감독 + API-Football 감독(사진·경력). 이름(성)이 같을 때만 합침 (감독이 바뀌었으면 API-Football 자료는 다음 수집 때까지 안 씀)
+  const lastTok = n => { const t = norm(n || "").split(" ").filter(Boolean); return t[t.length - 1] || ""; };
+  async function coachPlus(c, teamId) {
+    const R = await remoteData(3000), a = R.coaches[String(teamId)];
+    if (!a) return c ? Object.assign({}, c, { teamId: String(teamId) }) : c;
+    const aName = a.first && a.last ? `${a.first} ${a.last}` : a.name;
+    const same = c && (lastTok(c.name) === lastTok(a.last || a.name) || norm(c.name).includes(lastTok(a.last || a.name)) || norm(aName).includes(lastTok(c.name)));
+    if (c && !same) return Object.assign({}, c, { teamId: String(teamId) });
+    const extra = { teamId: String(teamId), afImg: a.photo ? DATA_BASE + a.photo : "", af: { name: aName, nationality: a.nationality, birth: a.birth, birthPlace: a.birthPlace,
+                    birthCountry: a.birthCountry, age: a.age, height: a.height, career: a.career || [] } };
+    if (c) return Object.assign({}, c, extra);
+    return Object.assign({ name: aName, img: "", nation: a.nationality || "", age: a.age || null, src: "API-Football" }, extra);
+  }
   async function coachOf(teamId, name) {
     const snap = SNAP[String(teamId)] || {};
     const tq = snap.q || await wdTeamQ(teamId, name, false);
@@ -1504,7 +1560,7 @@
       if (!slug) slug = domesticSlug(sc.events || []);
     }
     const jobs = [
-      ["coach", "감독", () => coachOf(teamId, name)],
+      ["coach", "감독", async () => coachPlus(await coachOf(teamId, name), teamId)],
       ["transfers", "이적", () => espnTransfers(teamId, slug)],
       ["trophies", "트로피", async () => { const s = snapTrophies(teamId); if (s) return s; const tq = await wdTeamQ(teamId, name, false); return tq ? wdTrophies(tq, false) : []; }],
     ];
@@ -1534,7 +1590,7 @@
       if (t === undefined) pending = true;
       trophies = t || [];
     }
-    return { coach: c.v || null, transfers, trophies, pending };
+    return { coach: await coachPlus(c.v || null, teamId), transfers, trophies, pending };
   }
   // 팀의 국내 리그 slug: 앱 리그 목록에 있는 리그 우선, 없으면(스코틀랜드·벨기에·체코 등 유럽대회로만 오는 팀) 일정에서 가장 많은 국내 리그
   //  (예전엔 ""라서 스쿼드를 all/teams/{id}/roster 로 요청 -> ESPN 400, 스쿼드·이적이 비었음)
@@ -1710,7 +1766,9 @@
       case "/api/player": return await playerDetail(q.id);
       case "/api/team": return await teamDetail(q.id, q.fast === "1");
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
-      case "/api/coach": return { coach: await coachOf(q.id, q.name || "") };
+      case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
+      case "/api/coach_page": return await coachPage(q.id);
+      case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }
       case "/api/team_fx": return await teamFixturesSeason(q.id, q.season);
