@@ -28,30 +28,54 @@ def get(url, binary=False):
     raise last
 
 
-def espn_name(pid):
+def espn_person(pid):
+    """ESPN 선수 이름 + 태어난 해 (같은 이름 다른 사람을 거르는 데 씀)"""
     d = get(f"https://site.web.api.espn.com/apis/common/v3/sports/soccer/athletes/{pid}")
     a = d.get("athlete") or {}
-    return a.get("displayName") or a.get("fullName") or ""
+    y = (a.get("dateOfBirth") or "")[:4]
+    return a.get("displayName") or a.get("fullName") or "", int(y) if y.isdigit() else None
 
 
-def photo_url(name):
-    """위키백과 문서 사진(설명에 football) -> 없으면 Wikidata 검색(악센트 무시) 축구 선수 항목의 P18"""
-    q = urllib.parse.urlencode({"action": "query", "format": "json", "formatversion": 2, "redirects": 1, "prop": "pageimages|description",
-                                "piprop": "thumbnail", "pithumbsize": 640, "titles": name})
+def born_year(ent):
+    p = ((ent or {}).get("claims") or {}).get("P569") or []
+    try:
+        return int(p[0]["mainsnak"]["datavalue"]["value"]["time"][1:5])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def entities(ids):
+    if not ids:
+        return {}
+    return get("https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode({"action": "wbgetentities", "format": "json", "ids": "|".join(ids), "props": "claims"})).get("entities") or {}
+
+
+def same_person(ent, year):
+    """태어난 해가 ESPN과 1년 넘게 다르면 다른 사람 (ESPN 생일이 없으면 그대로 믿음)"""
+    by = born_year(ent)
+    return year is None or by is None or abs(by - year) <= 1
+
+
+def photo_url(name, year):
+    """위키백과 문서 사진(설명에 football, 태어난 해 일치) -> 없으면 Wikidata 검색(악센트 무시) 축구 선수 항목의 P18"""
+    q = urllib.parse.urlencode({"action": "query", "format": "json", "formatversion": 2, "redirects": 1, "prop": "pageimages|description|pageprops",
+                                "piprop": "thumbnail", "pithumbsize": 640, "ppprop": "wikibase_item", "titles": name})
     d = get("https://en.wikipedia.org/w/api.php?" + q)
     for pg in (d.get("query") or {}).get("pages") or []:
         if pg.get("thumbnail") and any(w in (pg.get("description") or "").lower() for w in ("football", "soccer")):
-            return pg["thumbnail"]["source"]
+            qid = (pg.get("pageprops") or {}).get("wikibase_item")
+            if not qid or same_person(entities([qid]).get(qid), year):
+                return pg["thumbnail"]["source"]
     q = urllib.parse.urlencode({"action": "wbsearchentities", "format": "json", "search": name, "language": "en", "type": "item", "limit": 5})
     sr = get("https://www.wikidata.org/w/api.php?" + q).get("search") or []
     ids = [r["id"] for r in sr if any(w in (r.get("description") or "").lower() for w in ("football", "soccer"))
            and not any(w in (r.get("description") or "").lower() for w in ("club", "team", "season", "manager", "coach", "referee"))][:3]
     if not ids:
         return ""
-    ents = get("https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode({"action": "wbgetentities", "format": "json", "ids": "|".join(ids), "props": "claims"})).get("entities") or {}
+    ents = entities(ids)
     for i in ids:
         p18 = ((ents.get(i) or {}).get("claims") or {}).get("P18") or []
-        if p18:
+        if p18 and same_person(ents.get(i), year):
             f = p18[0]["mainsnak"]["datavalue"]["value"]
             return "https://commons.wikimedia.org/wiki/Special:FilePath/" + urllib.parse.quote(f.replace(" ", "_")) + "?width=640"
     return ""
@@ -104,7 +128,7 @@ def main():
     st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
     now = time.time()
     for pid, v in st.items():   # 예전 방식(v<3)으로 만든 사진은 지우고 다시
-        if v.get("v", 1) < 3 and v.get("res", "") != "no photo":
+        if v.get("v", 1) < 4 and v.get("res", "") != "no photo":
             if v.get("res", "").startswith("ok") and os.path.exists(os.path.join(PDIR, pid + ".webp")) and not v.get("af"):
                 os.remove(os.path.join(PDIR, pid + ".webp"))
             v["t"] = 0
@@ -116,8 +140,8 @@ def main():
     for k, pid in enumerate(todo, 1):
         res = "error"
         try:
-            name = st.get(pid, {}).get("name") or espn_name(pid)
-            url = photo_url(name) if name else ""
+            name, year = espn_person(pid)
+            url = photo_url(name, year) if name else ""
             if not url:
                 res = "no photo"
             else:
@@ -126,7 +150,7 @@ def main():
                     im.save(os.path.join(PDIR, pid + ".webp"), "WEBP", quality=82, method=6)
         except Exception as e:  # noqa: BLE001
             res = f"error {str(e)[:60]}"; name = st.get(pid, {}).get("name", "")
-        st[pid] = {"t": now, "name": name, "res": res, "v": 3}
+        st[pid] = {"t": now, "name": name, "res": res, "v": 4}
         stats[res.split(" ")[0]] = stats.get(res.split(" ")[0], 0) + 1
         if k % 25 == 0:
             print(f"  {k}/{len(todo)} {stats}")
