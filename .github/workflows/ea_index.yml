@@ -1,0 +1,30 @@
+name: EA 능력치 표 만들기 (ESPN 짝짓기까지)
+# 245팀 ESPN 스쿼드를 EA FC 능력치와 미리 짝지어 ea_index.json 으로 올린다. 앱은 이 표로 능력치 카드를 바로 띄움.
+# 매달 1일 + 수동 실행. 공개 저장소라 시간 무료.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 9 1 * *"
+permissions:
+  contents: write
+concurrency:
+  group: ea-index
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 짝짓기
+        run: node tools/ea_index.js
+      - name: 바뀌었으면 커밋
+        run: |
+          git add ea_index.json
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git commit -m "data: EA 능력치 표 $(date -u +%Y-%m-%d)"
+          git pull --rebase -q origin main
+          git push origin HEAD:main
