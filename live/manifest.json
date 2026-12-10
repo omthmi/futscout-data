@@ -1,7 +1,7 @@
 {
- "build": 66,
- "version": "3.0.10",
- "generated": "2026-12-10T01:39:34Z",
+ "build": 67,
+ "version": "3.0.11",
+ "generated": "2026-12-10T22:08:52Z",
  "min_shell": {
   "pc": 1,
   "android": 1
@@ -9,35 +9,35 @@
  "files": {
   "pc": {
    "engine.js": {
-    "path": "66/engine.js",
-    "sha256": "c1759a97c085acd2fb3e49d5ef66be3c1f21f532233f4455b26cce349766663b",
-    "size": 119951
+    "path": "67/engine.js",
+    "sha256": "a1b1b20cf66f3a1e045f60368a38163d9f6fd854ad26bc58e9f87fa1b5b47468",
+    "size": 120368
    },
    "engine_data.js": {
-    "path": "66/engine_data.js",
+    "path": "67/engine_data.js",
     "sha256": "10af415e0b18587ebe458f5beaa672fe9b0dbfe2e423c63db0f46612ce5bb65d",
     "size": 198526
    },
    "index.html": {
-    "path": "66/pc/index.html",
+    "path": "67/pc/index.html",
     "sha256": "b1ccbb0a3ac901cceee9fcafef33d0b66967f247217f995e8a6e421c3d08e39f",
     "size": 211889
    }
   },
   "android": {
    "engine.js": {
-    "path": "66/engine.js",
-    "sha256": "c1759a97c085acd2fb3e49d5ef66be3c1f21f532233f4455b26cce349766663b",
-    "size": 119951
+    "path": "67/engine.js",
+    "sha256": "a1b1b20cf66f3a1e045f60368a38163d9f6fd854ad26bc58e9f87fa1b5b47468",
+    "size": 120368
    },
    "engine_data.js": {
-    "path": "66/engine_data.js",
+    "path": "67/engine_data.js",
     "sha256": "10af415e0b18587ebe458f5beaa672fe9b0dbfe2e423c63db0f46612ce5bb65d",
     "size": 198526
    },
    "index.html": {
-    "path": "66/android/index.html",
-    "sha256": "e0e47593415623a7d83d78291f68f0a716b1f3d7919b5748facaf86de6871140",
+    "path": "67/android/index.html",
+    "sha256": "33058d288a9e50d9706de00df0ec878d12a9585ec2a7654d987432a570344b04",
     "size": 212142
    }
   }
