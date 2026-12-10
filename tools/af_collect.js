@@ -57,7 +57,7 @@ const ALIAS = { "internazionale": "Inter", "bayern munich": "Bayern München", "
   "borussia monchengladbach": "Borussia Mönchengladbach", "1. fc union berlin": "Union Berlin", "tsg hoffenheim": "1899 Hoffenheim",
   "mainz": "FSV Mainz 05", "rb leipzig": "RB Leipzig", "fc st. pauli": "FC St. Pauli", "olympique lyonnais": "Lyon", "olympique de marseille": "Marseille",
   "as monaco": "Monaco", "stade rennais": "Rennes", "ogc nice": "Nice", "rc lens": "Lens", "lille": "Lille", "atletico madrid": "Atletico Madrid",
-  "d.c. united": "DC United", "swansea city": "Swansea",
+  "d.c. united": "DC United", "swansea city": "Swansea", "cardiff city": "Cardiff",
   "real betis": "Real Betis", "la galaxy": "Los Angeles Galaxy", "lafc": "Los Angeles FC", "inter miami cf": "Inter Miami", "new york city fc": "New York City FC" };
 const BAD_TEAM = /\b(u1\d|u2\d|ii|b|w|women|reserves?|youth|academy)\b/i;
 function pickTeam(name, list, country) {
