@@ -2649,7 +2649,18 @@ applyNospoil();
 (function () {
   const ui = window.FS_UI || {};
   const lg = document.querySelector(".logo");
-  if (lg) lg.title = `오늘 경기로 · FutScout v${ui.version || "?"}${ui.live ? ` (자동 업데이트됨${ui.shellVersion ? ` · 설치 v${ui.shellVersion}` : ""})` : ""}`;
+  const verText = `FutScout v${ui.version || "?"}${ui.live ? ` (자동 업데이트됨${ui.shellVersion ? ` · 설치 v${ui.shellVersion}` : ""})` : ""}`;
+  if (lg) lg.title = "오늘 경기로 · " + verText;
+  // 폰: 로고를 길게 누르면 버전 (짧게 누르면 원래대로 오늘 경기로)
+  if (lg) {
+    let t = null, fired = false;
+    const clear = () => { clearTimeout(t); t = null; };
+    lg.addEventListener("pointerdown", () => { fired = false; clear(); t = setTimeout(() => { fired = true; toast(verText); }, 550); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev => lg.addEventListener(ev, clear));
+    lg.addEventListener("click", e => { if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); } }, true);
+    lg.addEventListener("contextmenu", e => e.preventDefault());   // 길게 누를 때 뜨는 기본 메뉴 막기
+    lg.style.webkitUserSelect = "none"; lg.style.userSelect = "none"; lg.style.webkitTouchCallout = "none";
+  }
   let sent = false;
   const ok = () => {
     if (sent || !$("#main") || !$("#main").children.length) return;

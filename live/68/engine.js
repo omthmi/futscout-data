@@ -413,7 +413,7 @@
   const EAIX = { v: null, p: null };
   async function eaIndex(wait) {
     if (window.FS_NO_PREBUILT) return null;   // 표를 만드는 쪽(GitHub)에서는 쓰지 않음
-    if (!EAIX.v) { const sv = Store.get("ea_index", null); if (sv) EAIX.v = sv; }
+    if (!EAIX.v) { const sv = Store.get("ea_index", null); if (sv && sv.players) { delete sv.noneSet; EAIX.v = sv; } }
     if ((!EAIX.v || now() - (EAIX.v.checked || 0) > 24 * 3600) && !EAIX.p) EAIX.p = (async () => {
       try {
         const base = "https://raw.githubusercontent.com/omthmi/futscout-data/main/", tq = "?t=" + Math.floor(now() / 3600);
@@ -426,6 +426,12 @@
     })();
     if (wait && EAIX.p && !(EAIX.v && EAIX.v.generated)) await Promise.race([EAIX.p, new Promise(r => setTimeout(r, wait))]);
     return EAIX.v && EAIX.v.generated ? EAIX.v : null;
+  }
+  // "찾아봤지만 EA에 없음" 목록 (Set). 저장하는 표 객체에는 붙이지 않음 — 예전 v3.0.10까지는 붙였다가
+  // 저장할 때 Set이 빈 객체 {}로 바뀌어, 다시 켜면 .has 오류로 모든 선수의 EA가 사라졌음
+  function ixNone(ix) {
+    if (!EAIX.none || EAIX.noneFor !== ix) { EAIX.none = new Set(ix.none || []); EAIX.noneFor = ix; }
+    return EAIX.none;
   }
   // 표의 한 선수 -> 앱이 쓰는 EA 모양(compactEa)으로 되돌림 (v2: 능력치 숫자 배열·국기/로고/스타일 사전)
   function ixGet(ix, espnId) {
@@ -452,11 +458,11 @@
     // 미리 만든 표에 있는 선수는 바로 (직접 고른 연결은 그대로 우선)
     const ix = await eaIndex(4000);
     if (ix) {
-      if (!ix.noneSet) ix.noneSet = new Set(ix.none || []);
+      const noneSet = ixNone(ix);
       for (const p of persons) {
         if (p.id in manual) continue;
         const id = String(p.id).replace(/^e/, ""), e = ixGet(ix, id);
-        if (e) result[p.id] = e; else if (ix.noneSet.has(id)) result[p.id] = null;   // 표 만들 때 찾아봤지만 EA에 없던 선수
+        if (e) result[p.id] = e; else if (noneSet.has(id)) result[p.id] = null;   // 표 만들 때 찾아봤지만 EA에 없던 선수
       }
       if (tid && !EA.teamMap[tid] && ix.teamMap[tid]) { EA.teamMap[tid] = ix.teamMap[tid]; EA.saveTeamMap(); }
       if ([...needIds].every(id => id in result)) return result;
