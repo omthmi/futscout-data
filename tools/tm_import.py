@@ -113,7 +113,7 @@ def main():
         if not eid:
             continue
         fee = num(t.get("transfer_fee"))
-        if not fee or fee <= 0:
+        if not fee or fee <= 0 or (t.get("transfer_date") or "") > "2026-08-31":   # 미래 날짜(계약 끝나는 날 등) 빼기
             continue
         tr.setdefault(eid, []).append([(t.get("transfer_date") or "")[:10], int(fee), t.get("from_club_id") or "", t.get("from_club_name") or "",
                                        t.get("to_club_id") or "", t.get("to_club_name") or ""])
