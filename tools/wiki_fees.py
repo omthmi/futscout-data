@@ -102,8 +102,9 @@ def fetch(title):
     return j["parse"]["text"]
 
 
-def parse_page(html):
-    """문서의 표들 -> [날짜, 선수, 보낸 팀, 받은 팀, 이적료 글자]"""
+def parse_page(html, page_club=""):
+    """문서의 표들 -> [날짜, 선수, 보낸 팀, 받은 팀, 이적료 글자]
+    page_club: 팀 시즌 문서("2026–27 Real Madrid CF season")면 그 팀 — 보낸/받은 팀 열이 하나뿐인 표의 나머지 쪽"""
     import pandas as pd
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "lxml")
@@ -121,7 +122,7 @@ def parse_page(html):
         cols = [" ".join(str(x) for x in (c if isinstance(c, tuple) else (c,)) if "Unnamed" not in str(x)).lower() for c in df.columns]
         def col(*keys):
             for i, c in enumerate(cols):
-                if any(k in c for k in keys):
+                if any(re.search(r"\b" + re.escape(k) + r"\b", c) for k in keys):
                     return i
             return None
         ip, ifee = col("player", "name"), col("fee", "price", "cost")
@@ -133,11 +134,72 @@ def parse_page(html):
             v = lambda i: "" if i is None or str(r[i]) == "nan" else str(r[i])
             fr, to = v(ifr), v(ito)
             if ifr is None:
-                fr = section
+                fr = page_club or section
             if ito is None:
-                to = section
+                to = page_club or section
             rows.append([v(idt), v(ip), fr, to, v(ifee)])
     return rows
+
+
+def wiki_search(q):
+    qs = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": q, "srlimit": "5", "format": "json", "formatversion": "2"})
+    req = urllib.request.Request("https://en.wikipedia.org/w/api.php?" + qs, headers=UA)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return [x["title"] for x in json.loads(r.read().decode("utf-8")).get("query", {}).get("search", [])]
+
+
+def season_rows(team_id, team_name, y, budget):
+    """팀 시즌 문서(예: '2025–26 Real Madrid CF season')의 이적 표. y = 시즌이 시작한 해. 받은 것은 state/wiki_season 에 보관"""
+    fn = f"state/wiki_season/{team_id}_{y}.json"
+    tag = f"{y}\u2013{str(y + 1)[2:]}"
+    cached = json.load(open(fn)) if os.path.exists(fn) else None
+    today = datetime.date.today()
+    season_settled = str(datetime.date(y + 1, 3, 31))      # 겨울 시장 끝나고 한참 뒤면 더 안 바뀜
+    if cached and (cached.get("fetched", "") >= season_settled or cached.get("fetched", "") >= str(today - datetime.timedelta(days=20))):
+        return cached.get("rows", []), budget
+    if budget <= 0:
+        return (cached or {}).get("rows", []), budget
+    budget -= 1
+    title, rows = "", []
+    try:
+        for t in wiki_search(f"{tag} {team_name} season"):
+            if t.startswith(tag + " ") and t.endswith(" season") and club_sim(t[len(tag) + 1:-7], team_name):
+                title = t
+                break
+        if title:
+            html = fetch(title)
+            rows = parse_page(html, team_name) if html else []
+        time.sleep(1)
+    except Exception as e:
+        print(f"  {team_name} {tag}: 실패 {e}")
+        return (cached or {}).get("rows", []), budget
+    os.makedirs("state/wiki_season", exist_ok=True)
+    json.dump({"title": title, "fetched": str(today), "rows": rows}, open(fn, "w"), ensure_ascii=False)
+    return rows, budget
+
+
+def fill(T, names, clubs, pools):
+    """pools(날짜) -> 그 이적에 맞춰 볼 위키 줄들. 이적료를 찾으면 채움"""
+    filled = 0
+    for eid, moves in T["p"].items():
+        nms = names.get(eid)
+        if not nms:
+            continue
+        for m in moves:
+            if m[1] not in ("tr", "na") or not m[0]:
+                continue
+            fr, to = clubs.get(str(m[3]), ""), clubs.get(str(m[4]), "")
+            for r in pools(m):
+                if max(max(name_match(n, r[1]), name_match(r[1], n)) for n in nms) < 2:
+                    continue
+                if not (club_sim(fr, r[2]) or club_sim(to, r[3])):
+                    continue
+                fee = parse_fee(r[4])
+                if fee:
+                    m[1], m[2] = "fee", fee
+                    filled += 1
+                    break
+    return filled
 
 
 def main():
@@ -184,37 +246,47 @@ def main():
         pages[tail] = (ws, we, wrows)
         print(f"{tail}: 위키 이적 {len(wrows)}줄")
 
-    filled = tried = 0
+    def by_window(m):
+        d = datetime.date.fromisoformat(m[0][:10])
+        for tail, (ws, we, wrows) in pages.items():
+            if ws - datetime.timedelta(days=30) <= d <= we + datetime.timedelta(days=30):
+                return wrows
+        return []
+    filled = fill(T, names, clubs, by_window)
+
+    # 2단계: 아직 이적료가 빈 이적 -> 그 팀의 시즌 문서 (스페인·독일·프랑스처럼 리그 목록에 이적료가 없는 나라)
+    af2team = {}
+    for tid, t in (st.get("teams") or {}).items():
+        if t.get("af"):
+            af2team[str(t["af"])] = (tid, t.get("name", ""))
+    need = {}
     for eid, moves in T["p"].items():
-        nms = names.get(eid)
-        if not nms:
+        if eid not in names:
             continue
         for m in moves:
-            if m[1] not in ("tr", "na") or not m[0]:
-                continue
-            d = datetime.date.fromisoformat(m[0][:10])
-            fr, to = clubs.get(str(m[3]), ""), clubs.get(str(m[4]), "")
-            for tail, (ws, we, wrows) in pages.items():
-                if not (ws - datetime.timedelta(days=30) <= d <= we + datetime.timedelta(days=30)):
-                    continue
-                tried += 1
-                best = None
-                for r in wrows:
-                    if max(name_match(n, r[1]) for n in nms) < 2 and max(name_match(r[1], n) for n in nms) < 2:
-                        continue
-                    sf, stt = club_sim(fr, r[2]), club_sim(to, r[3])
-                    if not (sf or stt):   # 이름 + 같은 이적시장 + 한쪽 팀이라도 같으면
-                        continue
-                    fee = parse_fee(r[4])
-                    if fee:
-                        best = fee
-                        break
-                if best:
-                    m[1], m[2] = "fee", best
-                    filled += 1
-                break
+            if m[1] in ("tr", "na") and m[0] >= str(FIRST_YEAR):
+                d = datetime.date.fromisoformat(m[0][:10])
+                y = d.year if d.month >= 5 else d.year - 1
+                for side in (m[3], m[4]):
+                    if str(side) in af2team:
+                        need[(af2team[str(side)], y)] = True
+    budget, season_cache = int(os.environ.get("WIKI_SEASON_MAX", "80")), {}
+    for (team, y) in sorted(need, key=lambda k: -k[1]):
+        rows, budget = season_rows(team[0], team[1], y, budget)
+        season_cache[(team[0], y)] = rows
+    def by_season(m):
+        d = datetime.date.fromisoformat(m[0][:10])
+        y = d.year if d.month >= 5 else d.year - 1
+        out = []
+        for side in (m[3], m[4]):
+            t = af2team.get(str(side))
+            if t:
+                out += season_cache.get((t[0], y), [])
+        return out
+    filled2 = fill(T, names, clubs, by_season)
+    left = sum(1 for mv in T["p"].values() for m in mv if m[1] in ("tr", "na") and m[0] >= str(FIRST_YEAR))
+    print(f"WIKI_SUMMARY listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
     json.dump(T, open("transfers.json", "w"), ensure_ascii=False, separators=(",", ":"))
-    print(f"WIKI_SUMMARY fetched {fetched} missingPages {missing} tried {tried} filled {filled}")
 
 
 if __name__ == "__main__":
