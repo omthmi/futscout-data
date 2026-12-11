@@ -413,7 +413,7 @@
   const EAIX = { v: null, p: null };
   async function eaIndex(wait) {
     if (window.FS_NO_PREBUILT) return null;   // 표를 만드는 쪽(GitHub)에서는 쓰지 않음
-    if (!EAIX.v) { const sv = Store.get("ea_index", null); if (sv) EAIX.v = sv; }
+    if (!EAIX.v) { const sv = Store.get("ea_index", null); if (sv && sv.players) { delete sv.noneSet; EAIX.v = sv; } }
     if ((!EAIX.v || now() - (EAIX.v.checked || 0) > 24 * 3600) && !EAIX.p) EAIX.p = (async () => {
       try {
         const base = "https://raw.githubusercontent.com/omthmi/futscout-data/main/", tq = "?t=" + Math.floor(now() / 3600);
@@ -426,6 +426,12 @@
     })();
     if (wait && EAIX.p && !(EAIX.v && EAIX.v.generated)) await Promise.race([EAIX.p, new Promise(r => setTimeout(r, wait))]);
     return EAIX.v && EAIX.v.generated ? EAIX.v : null;
+  }
+  // "찾아봤지만 EA에 없음" 목록 (Set). 저장하는 표 객체에는 붙이지 않음 — 예전 v3.0.10까지는 붙였다가
+  // 저장할 때 Set이 빈 객체 {}로 바뀌어, 다시 켜면 .has 오류로 모든 선수의 EA가 사라졌음
+  function ixNone(ix) {
+    if (!EAIX.none || EAIX.noneFor !== ix) { EAIX.none = new Set(ix.none || []); EAIX.noneFor = ix; }
+    return EAIX.none;
   }
   // 표의 한 선수 -> 앱이 쓰는 EA 모양(compactEa)으로 되돌림 (v2: 능력치 숫자 배열·국기/로고/스타일 사전)
   function ixGet(ix, espnId) {
@@ -452,11 +458,11 @@
     // 미리 만든 표에 있는 선수는 바로 (직접 고른 연결은 그대로 우선)
     const ix = await eaIndex(4000);
     if (ix) {
-      if (!ix.noneSet) ix.noneSet = new Set(ix.none || []);
+      const noneSet = ixNone(ix);
       for (const p of persons) {
         if (p.id in manual) continue;
         const id = String(p.id).replace(/^e/, ""), e = ixGet(ix, id);
-        if (e) result[p.id] = e; else if (ix.noneSet.has(id)) result[p.id] = null;   // 표 만들 때 찾아봤지만 EA에 없던 선수
+        if (e) result[p.id] = e; else if (noneSet.has(id)) result[p.id] = null;   // 표 만들 때 찾아봤지만 EA에 없던 선수
       }
       if (tid && !EA.teamMap[tid] && ix.teamMap[tid]) { EA.teamMap[tid] = ix.teamMap[tid]; EA.saveTeamMap(); }
       if ([...needIds].every(id => id in result)) return result;
@@ -1415,6 +1421,52 @@
     if (wait && REMOTE.p && !REMOTE.v) await Promise.race([REMOTE.p, new Promise(r => setTimeout(r, wait))]);
     return REMOTE.v || { coaches: {}, photos: {} };
   }
+  // 선수 이적 기록 (futscout-data/transfers.json: API-Football 팀별 이적 + 위키백과 이적료, 이적시장이 끝날 때마다 새로 모음)
+  //  p[ESPN 선수] = [[날짜, 종류, 이적료(유로)|null, 보낸 팀(AF), 받은 팀(AF)], ...] 최근 것부터
+  //  종류: fee 이적료 공개 / tr 비공개 / free 자유 이적 / loan 임대 / ret 임대 복귀 / rel 계약 해지 / na 모름
+  const TRD = { v: null, p: null };
+  async function transfersData(wait) {
+    if (!TRD.v) { const sv = Store.get("remote_tr", null); if (sv) TRD.v = sv; }
+    const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600;
+    if (stale && !TRD.p) TRD.p = (async () => {
+      try {
+        const j = JSON.parse(await httpGet(DATA_BASE + "transfers.json?t=" + Math.floor(now() / 3600), {}, 20000));
+        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "" };
+        Store.set("remote_tr", TRD.v);
+      } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; }
+      finally { TRD.p = null; }
+    })();
+    if (wait && TRD.p && !TRD.v) await Promise.race([TRD.p, new Promise(r => setTimeout(r, wait))]);
+    return TRD.v || { clubs: {}, p: {} };
+  }
+  const TR_LABEL = { fee: "", tr: "이적료 비공개", free: "자유 이적", loan: "임대", ret: "임대 복귀", rel: "계약 해지", na: "" };
+  // AF 팀 -> 화면용 팀 (우리 앱에 있는 팀이면 ESPN 번호·로고로 -> 누르면 팀 페이지)
+  function trClub(afId, T, R) {
+    if (!afId) return { id: "", name: "", logo: "" };
+    const es = (R.teams || {})[afId];
+    return { id: es ? String(es) : "", name: (T.clubs || {})[afId] || "", logo: es ? ES_TEAM_IMG(es) : `https://media.api-sports.io/football/teams/${afId}.png`, af: String(afId) };
+  }
+  async function playerTransfers(aid, wait) {
+    const [T, R] = await Promise.all([transfersData(wait), remoteData(wait)]);
+    const rows = (T.p || {})[String(aid)] || [];
+    return rows.map(r => ({ date: r[0], kind: r[1], fee: r[2] || null, label: TR_LABEL[r[1]] || "", from: trClub(r[3], T, R), to: trClub(r[4], T, R) }));
+  }
+  // 팀 이적 탭(ESPN 스쿼드 비교)의 영입/방출에 날짜·이적료 붙이기
+  async function enrichTeamTransfers(tr, teamId) {
+    if (!tr || !(tr.in || []).length && !(tr.out || []).length) return tr;
+    try {
+      const [T, R] = await Promise.all([transfersData(3000), remoteData(3000)]);
+      const myAf = Object.keys(R.teams || {}).filter(k => String(R.teams[k]) === String(teamId));
+      if (!myAf.length || !T.p) return tr;
+      const fill = (x, dir) => {
+        const rows = (T.p[String(x.fmId)] || []).filter(r => myAf.includes(String(dir === "in" ? r[4] : r[3])) && r[1] !== "ret");
+        const r = rows[0];
+        if (!r || r[0] < String(new Date().getFullYear() - 2)) return x;
+        return Object.assign({}, x, { dateUtc: r[0] + "T12:00:00Z", fee: r[2] || null, feeText: TR_LABEL[r[1]] || x.feeText || "", feeKind: r[1], loan: r[1] === "loan" || x.loan });
+      };
+      return Object.assign({}, tr, { in: tr.in.map(x => fill(x, "in")), out: tr.out.map(x => fill(x, "out")), feeSrc: true });
+    } catch (e) { log("enrich transfers fail", e); return tr; }
+  }
   // 감독 페이지: 감독(위키+API-Football) + 팀 + 이번 시즌 이 감독의 성적(ESPN 경기 결과로 계산)
   async function coachPage(teamId) {
     const t = await teamDetail(teamId, true);
@@ -1607,7 +1659,7 @@
     }
     const jobs = [
       ["coach", "감독", async () => coachPlus(await coachOf(teamId, name), teamId)],
-      ["transfers", "이적", () => espnTransfers(teamId, slug)],
+      ["transfers", "이적", async () => enrichTeamTransfers(await espnTransfers(teamId, slug), teamId)],
       ["trophies", "트로피", async () => { const s = snapTrophies(teamId); if (s) return s; const tq = await wdTeamQ(teamId, name, false); return tq ? wdTrophies(tq, false) : []; }],
     ];
     await Promise.all(jobs.map(async ([k, ko, fn]) => {
@@ -1704,7 +1756,7 @@
     let wdPending = false, coach = null, trophies = [], transfers = { in: [], out: [], ext: [] };
     try {
       const w = await teamWikiCached(teamId, tm.displayName || "", slug);
-      wdPending = w.pending; coach = w.coach; trophies = w.trophies; transfers = w.transfers;
+      wdPending = w.pending; coach = w.coach; trophies = w.trophies; transfers = await enrichTeamTransfers(w.transfers, teamId);
     } catch (e) { wdPending = true; log("team extra cache fail", teamId, e); }
     return {
       team: { id: String(teamId), name: tm.displayName || "", short: tm.shortDisplayName || tm.displayName || "", country: "", logo,
@@ -1741,6 +1793,7 @@
                    foot: "", country: a.citizenship || (a.citizenshipCountry || {}).name || "", ccode: "", value: null, contractEnd: null, birth };
     const careerP = espnCareer(a.id || aid, info.country);   // 경력은 EA 찾기와 동시에
     careerP.catch(() => {});
+    const trP = playerTransfers(a.id || aid, 4000).catch(e => { log("player transfers fail", aid, e); return []; });   // 이적 기록 (futscout-data)
     let ea = null;
     try { ea = await playerEa(a.id || aid, a.displayName || "", a.firstName || "", a.lastName || "", birth ? parseDateAny(birth) : null, tm.id); } catch (e) { log("player ea fail", e); }
     const pos = (a.position || {});
@@ -1794,12 +1847,16 @@
     let careerErr = "";
     try { career = await careerP; }
     catch (e) { careerErr = e.message; log("espn career fail", aid, e); }
+    const transfers = await trP;
+    // 최근 이적료: 임대·임대 복귀를 뺀 가장 최근 이적 (이적료 / 비공개 / 자유 이적)
+    const lastMove = transfers.find(t => ["fee", "tr", "free"].includes(t.kind));
+    if (lastMove) info.lastFee = { kind: lastMove.kind, fee: lastMove.fee, date: lastMove.date, label: lastMove.label, from: lastMove.from.name, to: lastMove.to.name };
     return {
       player: { fmId: String(a.id || aid), pid: `e${a.id || aid}`, name: a.displayName || "", img: ((a.headshot || {}).href) || ES_PLAYER_IMG(a.id || aid), isCoach: false,
         pos: { G: "GK", D: "DF", M: "MF", F: "FW" }[pos.abbreviation] || pos.abbreviation || "", posLong: pos.displayName || pos.name || "",
         team: { id: String(tm.id || ""), name: tm.displayName || "", logo: ((tm.logos || [])[0] || {}).href || ES_TEAM_IMG(tm.id), onLoan: false, color: teamColor(tm) },
         injury: "" },
-      info, season, traits: null, matches, career, careerErr, ea, next, ranks,
+      info, season, traits: null, matches, career, careerErr, transfers, ea, next, ranks,
     };
   }
 
