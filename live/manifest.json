@@ -1,7 +1,7 @@
 {
- "build": 76,
- "version": "3.0.20",
- "generated": "2026-12-11T22:47:45Z",
+ "build": 78,
+ "version": "3.0.22",
+ "generated": "2026-12-11T23:25:19Z",
  "min_shell": {
   "pc": 1,
   "android": 1
@@ -9,36 +9,36 @@
  "files": {
   "pc": {
    "engine.js": {
-    "path": "76/engine.js",
-    "sha256": "f579bfb12e510ec1087f14796387d59ba7970eb2c72009215e492a059cb9c1a0",
-    "size": 128718
+    "path": "78/engine.js",
+    "sha256": "38b0e95fc4dd5a8fbc3a3570f68efcce7c2e73f8b594e354516f6e436b2e6ac0",
+    "size": 129063
    },
    "engine_data.js": {
-    "path": "76/engine_data.js",
-    "sha256": "93138b0ea22bed12bbb4c21a98d9e8b35d142d5ccaed75828d039525e88ed8e6",
-    "size": 198413
+    "path": "78/engine_data.js",
+    "sha256": "e0119f28d83b52a74ae79def5c1349f30a084cceab7c5ca2b344f61142e6c657",
+    "size": 286100
    },
    "index.html": {
-    "path": "76/pc/index.html",
-    "sha256": "38e7b751fb44baa554f9fb9a9b3ed6e983667a0458ea51da337c9708f4eb16f1",
-    "size": 218845
+    "path": "78/pc/index.html",
+    "sha256": "c542c196633c79a884e46d5654174f212e764e861fa1a54f4bef7f77c8d3a611",
+    "size": 220584
    }
   },
   "android": {
    "engine.js": {
-    "path": "76/engine.js",
-    "sha256": "f579bfb12e510ec1087f14796387d59ba7970eb2c72009215e492a059cb9c1a0",
-    "size": 128718
+    "path": "78/engine.js",
+    "sha256": "38b0e95fc4dd5a8fbc3a3570f68efcce7c2e73f8b594e354516f6e436b2e6ac0",
+    "size": 129063
    },
    "engine_data.js": {
-    "path": "76/engine_data.js",
-    "sha256": "93138b0ea22bed12bbb4c21a98d9e8b35d142d5ccaed75828d039525e88ed8e6",
-    "size": 198413
+    "path": "78/engine_data.js",
+    "sha256": "e0119f28d83b52a74ae79def5c1349f30a084cceab7c5ca2b344f61142e6c657",
+    "size": 286100
    },
    "index.html": {
-    "path": "76/android/index.html",
-    "sha256": "90cb1210b0e5f9bf3a9ee1c8b3ccd0d39a1e8d9cfba70e7a00fa2d1c7a36e8c2",
-    "size": 219098
+    "path": "78/android/index.html",
+    "sha256": "cf19c38991ad7ef262a700fcc38da8b4fc8819a926132ce613a47b0733c7656a",
+    "size": 220837
    }
   }
  }
