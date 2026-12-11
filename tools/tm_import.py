@@ -139,11 +139,19 @@ def main():
     if os.path.exists("state/ea_all.json"):
         ea_all = json.load(open("state/ea_all.json"))["players"]
         m2, miss2, amb2 = match_players(ea_all, by_dob)
+        # 학습용 '최근 이적료': 2026-06-30 전 이적료 > 0 중 가장 최근 것, 가장 큰 것
+        fees = {}
+        for t in transfers:
+            f = num(t.get("transfer_fee"))
+            d = (t.get("transfer_date") or "")[:10]
+            if f and f > 0 and d and d < "2026-06-30":
+                fees.setdefault(t.get("player_id"), []).append((d, int(f)))
         train = {}
         for k, p in m2.items():
             mv = num(p.get("market_value_in_eur"))
             if mv:
-                train[k] = [int(mv), p.get("last_season") or ""]
+                fl = sorted(fees.get(p["player_id"], []))
+                train[k] = [int(mv), p.get("last_season") or "", fl[-1][1] if fl else 0, int(fl[-1][0][:4]) if fl else 0, max((x[1] for x in fl), default=0)]
         json.dump(train, open(f"{OUT}/train_all.json", "w"), separators=(",", ":"))
         print(f"EA 전체 {len(ea_all)}명 중 짝 {len(m2)} (못 찾음 {miss2}, 애매 {amb2}), 가치 있음 {len(train)}")
     top = sorted(values.items(), key=lambda x: -x[1][0])[:12]
