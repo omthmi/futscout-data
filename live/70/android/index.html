@@ -454,6 +454,16 @@ html,body{overflow-anchor:none}
 @keyframes swr{from{transform:translateX(-36px);opacity:.35}to{transform:none;opacity:1}}
 .swl{animation:swl .22s ease-out} .swr{animation:swr .22s ease-out}
 .trx{border:1px solid #eef0f3;border-radius:14px;padding:12px;margin-bottom:10px}
+.mv{display:grid;grid-template-columns:64px minmax(0,240px) 20px minmax(0,240px) minmax(74px,1fr);align-items:center;gap:6px;padding:10px 0;border-top:1px solid #f3f4f6;font-size:13px}
+.mv:first-of-type{border-top:0}
+.mv .d{color:var(--faint);font-size:11.5px;line-height:1.25}
+.mv .cl{display:flex;align-items:center;gap:6px;min-width:0;font-weight:700}
+.mv .cl img{width:22px;height:22px;object-fit:contain;flex-shrink:0}
+.mv .ar{text-align:center;color:var(--faint)}
+.mv .f{text-align:right;font-weight:800;font-size:13.5px}.mv .f.s{font-weight:700;font-size:11.5px;color:var(--muted)}
+.mv.ln{opacity:.75}
+.lastfee{display:flex;justify-content:center;align-items:baseline;gap:6px;margin-top:8px;font-size:12.5px;color:var(--muted)}.lastfee b{color:var(--text);font-size:14px}
+@media (max-width:720px){.mv{grid-template-columns:50px minmax(0,1fr) 14px minmax(0,1fr) 62px;gap:4px;font-size:12px}.mv .cl img{width:18px;height:18px}}
 .trx .hd{display:flex;align-items:center;gap:11px}
 .trx .hd img{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#f3f4f6}
 .trx .hd img.tr-ph{object-position:top;background:#fef3c7;border:1px solid #fcd34d;flex-shrink:0}
@@ -649,7 +659,7 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 67, "version": "3.0.11", "live": true, "platform": "android"};</script>
+<script>window.FS_UI = {"build": 70, "version": "3.0.14", "live": true, "platform": "android"};</script>
 <script src="/live/engine_data.js"></script>
 <script src="/live/engine.js"></script>
 <script>
@@ -1829,6 +1839,13 @@ function rerenderMatchKeep() {
 // 팀 상세
 // ======================================================================
 const TTABS = [["overview", "팀 개요"], ["fixtures", "경기"], ["table", "순위"], ["squad", "스쿼드"], ["transfers", "이적"], ["trophies", "트로피"]];
+// 이적료: €35M / €750K (이적 기록용)
+function feeStr(v) {
+  if (!v) return "";
+  if (v >= 1e6) { const m = v / 1e6; return "€" + (m >= 100 ? Math.round(m) : +m.toFixed(m >= 10 ? 1 : 2)) + "M"; }
+  return "€" + Math.round(v / 1e3) + "K";
+}
+const ymd = s => s ? `${s.slice(0, 4)}. ${+s.slice(5, 7)}.` : "";
 function money(v) {
   if (!v) return "";
   if (v >= 1e8) return "€" + (v / 1e8).toFixed(v >= 1e9 ? 0 : 1).replace(/\.0$/, "") + "억";
@@ -2035,14 +2052,14 @@ function teamTransfersHtml(d) {
   const list = tr[seg] || [];
   const item = x => `<div class="trx"><div class="hd" data-act="profile" data-id="${esc(x.fmId)}" style="cursor:pointer">${imgTag(x.ea ? [eaFc27Img(x.ea.id), x.ea.img, x.img] : noEaPhotos(x.fmId, x.img, x.name, x.wpImg), "tr-ph")}
       <div style="min-width:0;flex:1"><div style="font-weight:800;font-size:14.5px" class="trunc">${esc(x.name)}${x.pos ? ` <span class="faint" style="font-size:11px;font-weight:700">${esc(x.pos)}</span>` : ""}</div>
-      <div class="faint" style="font-size:12px">${esc(x.feeText)}${x.fee ? " " + esc(money(x.fee)) : ""}${x.loan && x.until ? ` · ${new Date(x.until).getFullYear()}년 ${new Date(x.until).getMonth() + 1}월까지` : ""}</div></div>
+      <div class="faint" style="font-size:12px">${x.fee ? `<b style="color:var(--text);font-size:13px">${esc(feeStr(x.fee))}</b>` : esc(x.feeText)}${x.loan && x.until ? ` · ${new Date(x.until).getFullYear()}년 ${new Date(x.until).getMonth() + 1}월까지` : ""}</div></div>
       <span class="faint" style="font-size:12px;white-space:nowrap">${esc(fmDate(x.dateUtc, true))}</span></div>
     ${seg === "ext" ? "" : `<div class="clubs"><div class="club" data-act="team" data-t="${esc(x.from.id)}"><img src="${esc(x.from.logo)}" onerror="this.style.visibility='hidden'"/><span class="trunc">${esc(x.from.name)}</span></div>
       <span style="text-align:center">${x.loan ? "⇄" : "→"}</span>
       <div class="club r" data-act="team" data-t="${esc(x.to.id)}"><span class="trunc">${esc(x.to.name)}</span><img src="${esc(x.to.logo)}" onerror="this.style.visibility='hidden'"/></div></div>`}</div>`;
   return `<div class="box pad"><div class="seg2">${segs.map(([k, l, n]) => `<button class="${k === seg ? "on" : ""}" data-act="tseg" data-t="${k}">${l} ${n}</button>`).join("")}</div>
     ${list.length ? list.map(item).join("") : wdEmpty(d, "이적 정보가 없습니다.")}
-    ${tr.season ? `<div class="faint" style="font-size:11px;margin-top:8px">${esc(tr.season)} · ESPN 지난 시즌/이번 시즌 스쿼드 비교 (날짜·이적료 없음)</div>` : ""}</div>`;
+    ${tr.season ? `<div class="faint" style="font-size:11px;margin-top:8px">${esc(tr.season)} · ESPN 지난 시즌/이번 시즌 스쿼드 비교${tr.feeSrc ? " · 날짜·이적료는 API-Football·위키백과 (이적시장이 끝날 때마다 새로 모음)" : " (날짜·이적료 없음)"}</div>` : ""}</div>`;
 }
 function wdEmpty(d, msg) {   // Wikidata 항목이 비었을 때: 불러오는 중 / 실패 이유 / 없음
   if (d.wdLoading) return `<div class="center"><span class="spin" style="width:14px;height:14px;border-width:2px;display:inline-block;vertical-align:-2px;margin-right:6px"></span>불러오는 중...</div>`;
@@ -2185,6 +2202,8 @@ function playerProfileHtml(d) {
   out.push(`<div class="box pad" style="margin-bottom:12px"><div class="ib">${cells.map(([v, l, raw]) => `<div><b>${raw ? v : v}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="faint" style="font-size:12px;text-align:center;margin-top:12px">${d.player.posLong ? `포지션 ${esc(d.player.pos)} (${esc(d.player.posLong)})` : ""}</div>
     ${d.player.injury ? `<div style="text-align:center;color:#e11d48;font-weight:700;font-size:12.5px;margin-top:6px">🩹 ${esc(d.player.injury)}</div>` : ""}
+    ${i.estValue ? `<div class="lastfee" title="EA FC 능력치·나이·포지션·리그로 계산한 FutScout 추정값 (매달 새로 계산)"><span>FutScout 추정 가치</span><b>${esc(feeStr(i.estValue))}</b></div>` : ""}
+    ${i.lastFee ? `<div class="lastfee" data-act="cseg" data-t="moves" data-tab="career" style="cursor:pointer"><span>최근 이적료</span><b>${esc(i.lastFee.fee ? feeStr(i.lastFee.fee) : i.lastFee.label)}</b><span>· ${esc(i.lastFee.date.slice(0, 4))} ${esc(i.lastFee.from || "")}${i.lastFee.from && i.lastFee.to ? " → " : ""}${esc(i.lastFee.to || "")}</span></div>` : ""}
     ${d.season ? `<div style="border-top:1px solid #f3f4f6;margin-top:14px;padding-top:12px">
       <div class="row gap8" style="justify-content:center;font-weight:800"><img src="https://images.fotmob.com/image_resources/logo/leaguelogo/${esc(d.season.leagueId)}.png" style="width:22px;height:22px" onerror="this.remove()"/>${esc(lgName(d.season.leagueId, d.season.leagueName))} ${esc(d.season.season)}</div>
       <div class="ss">${d.season.stats.filter(x => ["matches_uppercase", "goals", "assists", "rating", "clean_sheet_title", "goals_conceded", "started", "minutes_played"].includes(x.key)).slice(0, 8).map(x =>
@@ -2213,10 +2232,20 @@ function playerMatchesHtml(d) {
   }).join("");
   return `<div class="box pad"><div class="faint" style="font-size:11.5px;margin-bottom:4px">@ = 원정 경기</div>${rows}</div>`;
 }
+// 경력 탭 > 이적: 날짜 · 보낸 팀 → 받은 팀 · 이적료(€35M) / 비공개 / 자유 이적 / 임대
+function playerMovesHtml(moves) {
+  if (!moves.length) return `<div class="box center">이적 기록이 없어요.<div class="faint" style="font-size:12px;margin-top:4px">유스 출신이거나 아직 자료를 모으는 중이에요.</div></div>`;
+  const club = c => c.name ? `<div class="cl" ${c.id ? `data-act="team" data-t="${esc(c.id)}" style="cursor:pointer"` : ""}><img src="${esc(c.logo)}" onerror="this.style.visibility='hidden'"/><span class="trunc">${esc(c.name)}</span></div>` : `<div class="cl faint">—</div>`;
+  const rows = moves.map(m => `<div class="mv${m.kind === "loan" || m.kind === "ret" ? " ln" : ""}"><span class="d">${esc(ymd(m.date))}</span>${club(m.from)}<span class="ar">${m.kind === "loan" || m.kind === "ret" ? "⇄" : "→"}</span>${club(m.to)}
+    <span class="f${m.fee ? "" : " s"}">${esc(m.fee ? feeStr(m.fee) : (m.label || "-"))}</span></div>`).join("");
+  return `<div class="box pad">${rows}</div><div class="faint" style="font-size:11px;margin:6px 2px 10px">API-Football·위키백과 기준 · 이적료는 유로(파운드는 대략 바꾼 값) · 이적시장이 끝날 때마다 새로 모아요</div>`;
+}
 function playerCareerHtml(d) {
   const hasSeasons = d.career.some(c => c.seasons.length);
   const seg = S.cseg || (hasSeasons ? "season" : "team");
-  const segHtml = `<div class="seg2">${[["season", "시즌"], ["team", "팀"]].filter(([k]) => hasSeasons || k === "team").map(([k, l]) => `<button class="${k === seg ? "on" : ""}" data-act="cseg" data-t="${k}">${l}</button>`).join("")}</div>`;
+  const moves = d.transfers || [];
+  if (seg === "moves") return `<div style="margin-bottom:2px"><div class="seg2">${[["season", "시즌"], ["team", "팀"], ["moves", "이적"]].filter(([k]) => hasSeasons || k !== "season").map(([k, l]) => `<button class="${k === seg ? "on" : ""}" data-act="cseg" data-t="${k}">${l}</button>`).join("")}</div></div>${playerMovesHtml(moves)}`;
+  const segHtml = `<div class="seg2">${[["season", "시즌"], ["team", "팀"], ["moves", "이적"]].filter(([k]) => (hasSeasons || k !== "season") && (moves.length || k !== "moves")).map(([k, l]) => `<button class="${k === seg ? "on" : ""}" data-act="cseg" data-t="${k}">${l}</button>`).join("")}</div>`;
   const ym = s => !s ? "" : s.length === 4 ? s : `${s.slice(0, 4)}년 ${+s.slice(5, 7)}월`;
   const blocks = d.career.map((c, ci) => {
     if (seg === "team") {
@@ -2549,7 +2578,7 @@ document.addEventListener("click", async e => {
   else if (a === "profile") { if (t.dataset.id) { closeModal(); go(`#/player/${t.dataset.id}/profile`); } }
   else if (a === "ptab") { history.replaceState(null, "", `#/player/${S.player.player.fmId}/${t.dataset.t}`); S.ptab = t.dataset.t; renderPlayer(); window.scrollTo(0, 0); }
   else if (a === "sqsort") { S.sqsort = S.sqsort || {}; const g = t.dataset.g; S.sqsort[g] = S.sqsort[g] === t.dataset.k ? null : t.dataset.k; renderTeam(); }
-  else if (a === "cseg") { S.cseg = t.dataset.t; renderPlayer(); }
+  else if (a === "cseg") { S.cseg = t.dataset.t; if (t.dataset.tab) { history.replaceState(null, "", `#/player/${S.player.player.fmId}/${t.dataset.tab}`); S.ptab = t.dataset.tab; renderPlayer(); window.scrollTo(0, 0); } else renderPlayer(); }
   else if (a === "cexp") { const k = t.dataset.k; S.cexp = S.cexp || {}; S.cexp[k] = !S.cexp[k]; renderPlayer(); }
   else if (a === "pea") { const d = S.player; if (d && d.ea) { S.reg = []; const pp = { ...d.player, ea: d.ea, height: d.info.height, num: String(d.info.shirt || ""), _infoTried: true };
       modalCtx = { p: pp, side: null, team: d.player.team }; renderPlayerModal(); } }
