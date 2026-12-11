@@ -16,5 +16,3 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           TEAMS: ${{ github.event.inputs.teams }}
         run: node tools/af_probe.js
-      - uses: actions/upload-artifact@v4
-        with: { name: probe, path: probe_out }
