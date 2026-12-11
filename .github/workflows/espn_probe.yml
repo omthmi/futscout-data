@@ -3,16 +3,19 @@ on:
   workflow_dispatch:
     inputs:
       slugs:
-        description: "ESPN 리그 주소 (쉼표)"
-        default: "arg.1,ksa.1,bel.1,tur.1,pol.1,mex.1,rou.1,chn.1,swe.1,nor.1,sui.1,sco.1,aut.1,irl.1,ind.1,aus.1"
+        description: "ESPN 리그 slug (쉼표)"
+        default: "tur.1"
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
       - run: |
           for s in $(echo "${{ github.event.inputs.slugs }}" | tr ',' ' '); do
-            t=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/teams" | python3 -c "import sys,json; d=json.load(sys.stdin); L=d.get('sports',[{}])[0].get('leagues',[{}])[0]; print(L.get('name','?'), '|', len(L.get('teams',[])),'teams')" 2>&1)
-            sb=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/scoreboard?dates=20261205-20261214" | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(d.get('events',[])),'events')" 2>&1)
-            lg=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/scoreboard" | python3 -c "import sys,json; d=json.load(sys.stdin); l=(d.get('leagues') or [{}])[0]; print((l.get('logos') or [{}])[0].get('href',''))" 2>&1)
-            echo "PROBE $s :: $t :: $sb :: $lg"
+            j=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/scoreboard?dates=20261101-20261210&limit=300")
+            echo "$s => $(echo "$j" | python3 -c 'import json,sys
+d=json.load(sys.stdin); L=(d.get("leagues") or [{}])[0]
+print(L.get("name"), "|", L.get("abbreviation"), "| events", len(d.get("events",[])), "|", ((L.get("logos") or [{}])[0]).get("href",""))' 2>&1)"
+            t=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/teams")
+            echo "   teams: $(echo "$t" | python3 -c 'import json,sys
+d=json.load(sys.stdin); ts=d["sports"][0]["leagues"][0]["teams"]; print(len(ts), [x["team"]["displayName"] for x in ts][:4])' 2>&1)"
           done
