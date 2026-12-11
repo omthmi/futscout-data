@@ -1,5 +1,6 @@
 name: 선수 사진 + 감독 정보 모으기 (API-Football)
 # EA에 없는 선수 사진(pphoto/), 감독 사진(cphoto/)과 경력(coaches.json)을 API-Football에서 받아 이 저장소에 올린다.
+# 선수 이적 기록(transfers.json)도 같이: 팀마다 1번씩, 처음 한 번 + 이적시장이 끝난 뒤 (tools/af_transfers.js)
 # FutScout 앱이 여기서 바로 받아 쓴다 (APK를 다시 깔 필요 없음).
 # - 비밀값 APIFOOTBALL_KEY 필요 (dashboard.api-football.com 무료 키)
 # - 매일 한 번, 무료 한도(하루 100번) 안에서 팀을 차례로. 처음엔 6일쯤, 그 뒤로는 팀마다 30일에 한 번 새로 받음
@@ -9,6 +10,10 @@ on:
     inputs:
       max:
         description: "이번에 쓸 최대 호출 수 (비우면 남은 만큼)"
+        required: false
+        default: ""
+      tr_max:
+        description: "이적 기록에 쓸 최대 호출 수 (기본 40, 하루 45까지)"
         required: false
         default: ""
       wiki:
@@ -35,6 +40,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: 이적 기록 (팀마다 1번, 처음 한 번 + 이적시장이 끝난 뒤)
+        env:
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+          TR_MAX: ${{ github.event.inputs.tr_max || '40' }}
+        run: node tools/af_transfers.js
       - name: 받기
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
@@ -51,7 +61,7 @@ jobs:
         run: python tools/af_photos_webp.py
       - name: 바뀌었으면 커밋
         run: |
-          git add -A pphoto cphoto player_photos.json coaches.json state
+          git add -A pphoto cphoto player_photos.json coaches.json transfers.json state
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions"; git config user.email "actions@github.com"
           git commit -m "data: API-Football $(date -u +%Y-%m-%d)"
