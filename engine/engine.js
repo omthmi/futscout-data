@@ -1430,8 +1430,11 @@
     const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600;
     if (stale && !TRD.p) TRD.p = (async () => {
       try {
-        const j = JSON.parse(await httpGet(DATA_BASE + "transfers.json?t=" + Math.floor(now() / 3600), {}, 20000));
-        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "" };
+        const tq = "?t=" + Math.floor(now() / 3600);
+        const [j, vj] = await Promise.all([JSON.parse(await httpGet(DATA_BASE + "transfers.json" + tq, {}, 20000)),
+          httpGet(DATA_BASE + "values.json" + tq, {}, 20000).then(JSON.parse).catch(e => { log("values fail", e); return null; })]);
+        // values.json: FutScout 추정 가치 (EA 능력치·나이·포지션·리그로 계산, 매달 EA 표와 함께)
+        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "", val: (vj && vj.v) || (TRD.v && TRD.v.val) || {}, valModel: (vj && vj.model) || null };
         Store.set("remote_tr", TRD.v);
       } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; }
       finally { TRD.p = null; }
@@ -1848,6 +1851,7 @@
     try { career = await careerP; }
     catch (e) { careerErr = e.message; log("espn career fail", aid, e); }
     const transfers = await trP;
+    try { const T = await transfersData(0); const v = (T.val || {})[String(a.id || aid)]; if (v) info.estValue = v; } catch (e) {}
     // 최근 이적료: 임대·임대 복귀를 뺀 가장 최근 이적 (이적료 / 비공개 / 자유 이적)
     const lastMove = transfers.find(t => ["fee", "tr", "free"].includes(t.kind));
     if (lastMove) info.lastFee = { kind: lastMove.kind, fee: lastMove.fee, date: lastMove.date, label: lastMove.label, from: lastMove.from.name, to: lastMove.to.name };
