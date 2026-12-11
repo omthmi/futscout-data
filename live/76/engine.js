@@ -434,11 +434,12 @@
     return EAIX.none;
   }
   // 표의 한 선수 -> 앱이 쓰는 EA 모양(compactEa)으로 되돌림 (v2: 능력치 숫자 배열·국기/로고/스타일 사전)
-  function ixGet(ix, espnId) {
+  function ixGet(ix, espnId, memoBox) {
     const raw = ix && ix.players[String(espnId)];
     if (!raw) return null;
     if (ix.v !== 2) return raw;
-    const memo = EAIX.memo || (EAIX.memo = {});
+    const box = memoBox || EAIX;
+    const memo = box.memo || (box.memo = {});
     if (memo[espnId]) return memo[espnId];
     const e = Object.assign({}, raw), attrs = {};
     (ix.keys || []).forEach((k, i) => { const v = (raw.attrs || [])[i]; if (v != null) attrs[k] = v; });
@@ -447,6 +448,43 @@
     e.nationFlag = (ix.flags || {})[e.nation] || ""; e.teamLogo = (ix.logos || {})[e.teamId] || "";
     if (!e.name) e.name = e.common || `${e.first} ${e.last}`.trim();
     return (memo[espnId] = e);
+  }
+  // 나머지 EA 표 (futscout-data ea_all.json, 매달): 245팀 표에 없는 EA 선수 전부 (EA 번호 기준)
+  //  -> 245팀 밖 팀 라인업도 ESPN 생년월일 + 이름으로 EA 사이트 접속 없이 바로 찾음
+  const EAALL = { v: null, p: null };
+  async function eaAll(wait) {
+    if (window.FS_NO_PREBUILT) return null;
+    if (!EAALL.v) { const sv = Store.get("ea_all", null); if (sv && sv.players) EAALL.v = sv; }
+    if ((!EAALL.v || now() - (EAALL.v.checked || 0) > 24 * 3600) && !EAALL.p) EAALL.p = (async () => {
+      try {
+        const tq = "?t=" + Math.floor(now() / 3600);
+        const meta = JSON.parse(await httpGet(DATA_BASE + "ea_all_meta.json" + tq, {}, 15000));
+        if (EAALL.v && EAALL.v.generated && meta && meta.generated === EAALL.v.generated) { EAALL.v.checked = now(); Store.set("ea_all", EAALL.v); return; }
+        const d = JSON.parse(await httpGet(DATA_BASE + "ea_all.json" + tq, {}, 90000));
+        if (d && d.players) { EAALL.v = Object.assign({}, d, { checked: now() }); EAALL.memo = {}; EAALL.byDob = null; Store.set("ea_all", EAALL.v); }
+      } catch (e) { log("ea all fail", e); if (EAALL.v) EAALL.v.checked = now() - 23 * 3600; else EAALL.v = { checked: now() - 23 * 3600, players: {} }; }
+      finally { EAALL.p = null; }
+    })();
+    if (wait && EAALL.p && !(EAALL.v && EAALL.v.generated)) await Promise.race([EAALL.p, new Promise(r => setTimeout(r, wait))]);
+    return EAALL.v && EAALL.v.generated ? EAALL.v : null;
+  }
+  function eaAllByDob(all) {
+    if (EAALL.byDob && EAALL.byDobFor === all) return EAALL.byDob;
+    const m = {};
+    for (const [id, e] of Object.entries(all.players || {})) { const k = String(e.birth || "").slice(0, 10); if (k) (m[k] || (m[k] = [])).push(id); }
+    EAALL.byDob = m; EAALL.byDobFor = all;
+    return m;
+  }
+  // 생년월일이 같은 EA 선수들 중 이름이 맞는 사람 (assign 과 같은 점수, 생년월일 일치만 받음)
+  function matchEaAll(all, persons) {
+    const byDob = eaAllByDob(all), out = {};
+    const ps = persons.filter(p => p.dob != null);
+    if (!ps.length) return out;
+    const cand = [], seen = new Set();
+    for (const p of ps) for (const id of byDob[new Date(p.dob).toISOString().slice(0, 10)] || []) if (!seen.has(id)) { seen.add(id); cand.push(ixGet(all, id, EAALL)); }
+    if (!cand.length) return out;
+    for (const [pid, v] of Object.entries(assign(ps, cand))) if (v[1] === "eq") out[pid] = v[0];
+    return out;
   }
   async function resolveTeam(srcTeam, leagueId, persons, needIds, fast, state) {
     const tid = String(srcTeam.id || "");
@@ -467,6 +505,15 @@
       if (tid && !EA.teamMap[tid] && ix.teamMap[tid]) { EA.teamMap[tid] = ix.teamMap[tid]; EA.saveTeamMap(); }
       if ([...needIds].every(id => id in result)) return result;
     }
+    // 나머지 EA 표 (245팀 밖 선수·새 영입): 생년월일 + 이름
+    try {
+      const all = await eaAll(4000);
+      if (all) {
+        const left = persons.filter(p => !(p.id in manual) && !(p.id in result));
+        Object.assign(result, matchEaAll(all, left));
+        if ([...needIds].every(id => id in result)) return result;
+      }
+    } catch (e) { log("ea all match fail", e); }
     const auto = persons.filter(p => !(p.id in manual) && !(p.id in result));
     const nDob = auto.filter(p => p.dob != null).length;
     const goodEnough = m => {
@@ -1427,19 +1474,21 @@
   const TRD = { v: null, p: null };
   async function transfersData(wait) {
     if (!TRD.v) { const sv = Store.get("remote_tr", null); if (sv) TRD.v = sv; }
-    const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600;
+    // 예전 버전(v3.0.13)이 저장한 것엔 가치(val)가 없음 -> 가치가 비었으면 10분마다 다시 받음
+    const noVal = TRD.v && !Object.keys(TRD.v.val || {}).length && now() - (TRD.v.valTry || 0) > 600;
+    const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600 || noVal;
     if (stale && !TRD.p) TRD.p = (async () => {
       try {
         const tq = "?t=" + Math.floor(now() / 3600);
         const [j, vj] = await Promise.all([JSON.parse(await httpGet(DATA_BASE + "transfers.json" + tq, {}, 20000)),
           httpGet(DATA_BASE + "values.json" + tq, {}, 20000).then(JSON.parse).catch(e => { log("values fail", e); return null; })]);
         // values.json: FutScout 추정 가치 (EA 능력치·나이·포지션·리그로 계산, 매달 EA 표와 함께)
-        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "", val: (vj && vj.v) || (TRD.v && TRD.v.val) || {}, valModel: (vj && vj.model) || null };
+        TRD.v = { t: now(), valTry: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "", val: (vj && vj.v) || (TRD.v && TRD.v.val) || {}, valEa: (vj && vj.e) || (TRD.v && TRD.v.valEa) || {}, valModel: (vj && vj.model) || null };
         Store.set("remote_tr", TRD.v);
-      } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; }
+      } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; TRD.v.valTry = now(); }
       finally { TRD.p = null; }
     })();
-    if (wait && TRD.p && !TRD.v) await Promise.race([TRD.p, new Promise(r => setTimeout(r, wait))]);
+    if (wait && TRD.p && (!TRD.v || !Object.keys(TRD.v.val || {}).length)) await Promise.race([TRD.p, new Promise(r => setTimeout(r, wait))]);
     return TRD.v || { clubs: {}, p: {} };
   }
   const TR_LABEL = { fee: "", tr: "이적료 비공개", free: "자유 이적", loan: "임대", ret: "임대 복귀", rel: "계약 해지", na: "" };
@@ -1780,6 +1829,7 @@
     if (ix && (ix.none || []).includes(String(aid)) && !link) return null;
     if (link) { if (link.ea) return EA.findPlayer(link.ea); if (link.none) return null; }
     const person = { id: pid, display: name, full: name, first, last, dob };
+    try { const all = await eaAll(3000); if (all) { const m = matchEaAll(all, [person]); if (m[pid]) return m[pid]; } } catch (e) {}   // 나머지 EA 표
     if (eaTid) {
       const squad = (await EA.squad(eaTid, true)) || [];
       const m = assign([person], squad);
@@ -1881,7 +1931,7 @@
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
       case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
       case "/api/coach_page": return await coachPage(q.id);
-      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, model: T.valModel || null }; }   // 가치(FutScout 계산) 전체
+      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, e: T.valEa || {}, model: T.valModel || null }; }   // 가치(FutScout 계산) 전체
       case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }

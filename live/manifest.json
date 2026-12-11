@@ -1,7 +1,7 @@
 {
- "build": 75,
- "version": "3.0.19",
- "generated": "2026-12-11T22:02:22Z",
+ "build": 76,
+ "version": "3.0.20",
+ "generated": "2026-12-11T22:47:45Z",
  "min_shell": {
   "pc": 1,
   "android": 1
@@ -9,36 +9,36 @@
  "files": {
   "pc": {
    "engine.js": {
-    "path": "75/engine.js",
-    "sha256": "09ab5453128ce23c608bbd9e5c88d2a448f999efb433989feaee8e71f8ab4d82",
-    "size": 125585
+    "path": "76/engine.js",
+    "sha256": "f579bfb12e510ec1087f14796387d59ba7970eb2c72009215e492a059cb9c1a0",
+    "size": 128718
    },
    "engine_data.js": {
-    "path": "75/engine_data.js",
-    "sha256": "10af415e0b18587ebe458f5beaa672fe9b0dbfe2e423c63db0f46612ce5bb65d",
-    "size": 198526
+    "path": "76/engine_data.js",
+    "sha256": "93138b0ea22bed12bbb4c21a98d9e8b35d142d5ccaed75828d039525e88ed8e6",
+    "size": 198413
    },
    "index.html": {
-    "path": "75/pc/index.html",
-    "sha256": "f8f7849a48194bd11bd79a8215a2485cb11527c851873b1302c24b99b7a8258e",
-    "size": 218709
+    "path": "76/pc/index.html",
+    "sha256": "38e7b751fb44baa554f9fb9a9b3ed6e983667a0458ea51da337c9708f4eb16f1",
+    "size": 218845
    }
   },
   "android": {
    "engine.js": {
-    "path": "75/engine.js",
-    "sha256": "09ab5453128ce23c608bbd9e5c88d2a448f999efb433989feaee8e71f8ab4d82",
-    "size": 125585
+    "path": "76/engine.js",
+    "sha256": "f579bfb12e510ec1087f14796387d59ba7970eb2c72009215e492a059cb9c1a0",
+    "size": 128718
    },
    "engine_data.js": {
-    "path": "75/engine_data.js",
-    "sha256": "10af415e0b18587ebe458f5beaa672fe9b0dbfe2e423c63db0f46612ce5bb65d",
-    "size": 198526
+    "path": "76/engine_data.js",
+    "sha256": "93138b0ea22bed12bbb4c21a98d9e8b35d142d5ccaed75828d039525e88ed8e6",
+    "size": 198413
    },
    "index.html": {
-    "path": "75/android/index.html",
-    "sha256": "1e72b398a12a9cf220b9fd128e73a32a336dca577d3540c9bd840a2c4160a040",
-    "size": 218962
+    "path": "76/android/index.html",
+    "sha256": "90cb1210b0e5f9bf3a9ee1c8b3ccd0d39a1e8d9cfba70e7a00fa2d1c7a36e8c2",
+    "size": 219098
    }
   }
  }
