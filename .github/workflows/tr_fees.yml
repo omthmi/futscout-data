@@ -1,0 +1,30 @@
+name: 이적 기록 다시 만들기 (API-Football 호출 없음)
+# 이미 받아 둔 팀별 이적 원본(state/tr)으로 transfers.json 을 다시 만들고, 비어 있는 이적료를 위키백과로 채운다
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: af-photos
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: node tools/af_transfers.js
+      - run: |
+          pip install -q pandas lxml beautifulsoup4
+          python tools/wiki_fees.py
+      - name: 바뀌었으면 커밋
+        run: |
+          git add -A transfers.json state
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git commit -m "data: transfers $(date -u +%Y-%m-%d)"
+          git pull --rebase -q origin main
+          git push origin HEAD:main

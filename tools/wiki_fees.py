@@ -1,0 +1,221 @@
+"""이적료 채우기: API-Football에 이적료가 없는 이적(종류 tr/na)을 위키백과 리그별 이적 목록으로 채운다.
+
+- 문서: "List of {나라} football transfers summer 2026", "... winter 2025–26" (영어 위키백과)
+  표 모양이 나라마다 달라서(한 표 / 팀별 In·Out 표) '선수 + 보낸 팀/받은 팀 + 이적료' 열이 있는 표를 다 읽음
+- 받은 문서는 state/wiki_tr/ 에 보관. 끝난 이적시장 문서는 마감 45일 뒤까지만 다시 받고 그 뒤로는 안 받음
+- 짝짓기: 선수 이름 + (보낸 팀 또는 받은 팀) + 같은 이적시장 기간
+- 파운드는 대충 유로로 바꿈 (1.17). 앱은 € 로 보여줌
+실행: python tools/wiki_fees.py   (transfers.json 을 고쳐 씀)
+"""
+import json, os, re, sys, time, unicodedata, datetime, io, urllib.request, urllib.parse
+
+UA = {"User-Agent": "FutScoutData/1.0 (https://github.com/omthmi/futscout-data; personal hobby app)"}
+CACHE = "state/wiki_tr"
+COUNTRIES = ["English", "Spanish", "Italian", "German", "French", "Dutch", "Portuguese", "Scottish", "Belgian", "Turkish",
+             "Austrian", "Swiss", "Greek", "Danish", "Norwegian", "Swedish", "Saudi Arabian", "Brazilian", "Argentine", "Mexican",
+             "South Korean", "Japanese"]
+FIRST_YEAR = 2022
+RATE = {"£": 1.17, "€": 1.0, "$": 0.92}
+STOP = set("fc cf afc sc ac cd club de sk fk if bk ssc as ss us sv vfb vfl tsg 1 rc ud sd ca the calcio football cp sl".split())
+ALIAS = {"munich": "munchen", "internazionale": "inter", "wolverhampton": "wolves", "utd": "united", "manchester united": "man united"}
+
+
+def norm(s):
+    s = unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"\[[^\]]*\]", " ", s)            # 각주 [12]
+    s = re.sub(r"[^a-z0-9 ]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def toks(s):
+    t = [ALIAS.get(x, x) for x in norm(s).split()]
+    return [x for x in t if x and x not in STOP]
+
+
+def club_sim(a, b):
+    A, B = toks(a), toks(b)
+    if not A or not B:
+        return False
+    if A == B or " ".join(A).startswith(" ".join(B)) or " ".join(B).startswith(" ".join(A)):
+        return True
+    inter = [x for x in A if x in B and len(x) > 2]
+    return len(inter) >= 1 and len(inter) >= min(len(A), len(B)) / 2
+
+
+def name_match(af, es):
+    a, e = norm(af), norm(es)
+    if not a or not e:
+        return 0
+    if a == e:
+        return 3
+    at, et = a.split(), e.split()
+    if len(at) > 1 and len(at[0]) == 1:
+        rest = " ".join(at[1:])
+        return 2 if (e.endswith(" " + rest) or " ".join(et[1:]) == rest) and et[0][0] == at[0] else 0
+    if at[-1] == et[-1] and at[0] == et[0]:
+        return 2
+    if len(at) == 1 or len(et) == 1:
+        return 1 if (a in et or e in at) else 0
+    common = [t for t in at if len(t) > 2 and t in et]
+    return 2 if len(common) >= 2 else 0
+
+
+def parse_fee(t):
+    t = str(t or "")
+    m = re.search(r"([£€$])\s*([\d.,]+)\s*(bn|billion|m|million|k|thousand)?", t, re.I)
+    if not m:
+        return None
+    num = m.group(2).replace(",", "")
+    try:
+        v = float(num)
+    except ValueError:
+        return None
+    u = (m.group(3) or "").lower()
+    if u in ("m", "million"):
+        v *= 1e6
+    elif u in ("k", "thousand"):
+        v *= 1e3
+    elif u in ("bn", "billion"):
+        v *= 1e9
+    elif v < 1000:           # "£15.5" 처럼 단위가 빠진 경우 = 백만으로 봄
+        v *= 1e6
+    v *= RATE[m.group(1)]
+    return int(round(v)) if v >= 10000 else None
+
+
+def windows(today):
+    """(제목 꼬리, 시작, 끝) — 끝 = 이적시장 마감 무렵"""
+    out = []
+    for y in range(FIRST_YEAR, today.year + 1):
+        out.append((f"summer {y}", datetime.date(y, 5, 15), datetime.date(y, 9, 15)))
+        out.append((f"winter {y}–{str(y + 1)[2:]}", datetime.date(y, 12, 15), datetime.date(y + 1, 2, 20)))
+    return [w for w in out if w[1] <= today]
+
+
+def fetch(title):
+    q = urllib.parse.urlencode({"action": "parse", "page": title, "prop": "text", "format": "json", "formatversion": "2", "redirects": "1"})
+    req = urllib.request.Request("https://en.wikipedia.org/w/api.php?" + q, headers=UA)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        j = json.loads(r.read().decode("utf-8"))
+    if "error" in j:
+        return None
+    return j["parse"]["text"]
+
+
+def parse_page(html):
+    """문서의 표들 -> [날짜, 선수, 보낸 팀, 받은 팀, 이적료 글자]"""
+    import pandas as pd
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "lxml")
+    rows, section = [], ""
+    for el in soup.find_all(["h2", "h3", "h4", "table"]):
+        if el.name != "table":
+            section = el.get_text(" ", strip=True).replace("[edit]", "").strip()
+            continue
+        if "wikitable" not in (el.get("class") or []):
+            continue
+        try:
+            df = pd.read_html(io.StringIO(str(el)))[0]
+        except Exception:
+            continue
+        cols = [" ".join(str(x) for x in (c if isinstance(c, tuple) else (c,)) if "Unnamed" not in str(x)).lower() for c in df.columns]
+        def col(*keys):
+            for i, c in enumerate(cols):
+                if any(k in c for k in keys):
+                    return i
+            return None
+        ip, ifee = col("player", "name"), col("fee", "price", "cost")
+        ifr, ito, idt = col("moving from", "from", "previous", "former"), col("moving to", "to", "new club", "destination"), col("date")
+        if ip is None or ifee is None or (ifr is None and ito is None):
+            continue
+        cap = (el.find("caption").get_text(" ", strip=True).lower() if el.find("caption") else "")
+        for r in df.itertuples(index=False):
+            v = lambda i: "" if i is None or str(r[i]) == "nan" else str(r[i])
+            fr, to = v(ifr), v(ito)
+            if ifr is None:
+                fr = section
+            if ito is None:
+                to = section
+            rows.append([v(idt), v(ip), fr, to, v(ifee)])
+    return rows
+
+
+def main():
+    T = json.load(open("transfers.json"))
+    st = json.load(open("state/tr_state.json")) if os.path.exists("state/tr_state.json") else {}
+    clubs = T.get("clubs", {})
+    # ESPN 선수 -> 이름들 (ESPN 이름 + API-Football 이름)
+    names = {}
+    for eid, n in (st.get("names") or {}).items():
+        names.setdefault(eid, set()).add(n)
+    match = st.get("match") or {}
+    for f in os.listdir("state/tr"):
+        raw = json.load(open(f"state/tr/{f}"))
+        for pid, (nm, _) in raw.items():
+            if pid in match:
+                names.setdefault(match[pid], set()).add(nm)
+
+    today = datetime.date.today()
+    os.makedirs(CACHE, exist_ok=True)
+    pages, fetched, missing = {}, 0, 0
+    for tail, ws, we in windows(today):
+        wrows = []
+        for c in COUNTRIES:
+            title = f"List of {c} football transfers {tail}"
+            fn = f"{CACHE}/{norm(title).replace(' ', '_')}.json"
+            cached = json.load(open(fn)) if os.path.exists(fn) else None
+            settled = cached and cached.get("fetched", "") >= str(we + datetime.timedelta(days=45))
+            stale = not cached or (not settled and cached.get("fetched", "") < str(today - datetime.timedelta(days=7)))
+            if stale:
+                try:
+                    html = fetch(title)
+                    rows = parse_page(html) if html else []
+                    cached = {"title": title, "fetched": str(today), "exists": bool(html), "rows": rows}
+                    json.dump(cached, open(fn, "w"), ensure_ascii=False)
+                    fetched += 1
+                    time.sleep(1)
+                except Exception as e:
+                    print(f"  {title}: 실패 {e}")
+                    if not cached:
+                        continue
+            if not cached.get("exists"):
+                missing += 1
+            wrows += [r + [c] for r in cached.get("rows", [])]
+        pages[tail] = (ws, we, wrows)
+        print(f"{tail}: 위키 이적 {len(wrows)}줄")
+
+    filled = tried = 0
+    for eid, moves in T["p"].items():
+        nms = names.get(eid)
+        if not nms:
+            continue
+        for m in moves:
+            if m[1] not in ("tr", "na") or not m[0]:
+                continue
+            d = datetime.date.fromisoformat(m[0][:10])
+            fr, to = clubs.get(str(m[3]), ""), clubs.get(str(m[4]), "")
+            for tail, (ws, we, wrows) in pages.items():
+                if not (ws - datetime.timedelta(days=30) <= d <= we + datetime.timedelta(days=30)):
+                    continue
+                tried += 1
+                best = None
+                for r in wrows:
+                    if max(name_match(n, r[1]) for n in nms) < 2 and max(name_match(r[1], n) for n in nms) < 2:
+                        continue
+                    sf, stt = club_sim(fr, r[2]), club_sim(to, r[3])
+                    if not (sf or stt):   # 이름 + 같은 이적시장 + 한쪽 팀이라도 같으면
+                        continue
+                    fee = parse_fee(r[4])
+                    if fee:
+                        best = fee
+                        break
+                if best:
+                    m[1], m[2] = "fee", best
+                    filled += 1
+                break
+    json.dump(T, open("transfers.json", "w"), ensure_ascii=False, separators=(",", ":"))
+    print(f"WIKI_SUMMARY fetched {fetched} missingPages {missing} tried {tried} filled {filled}")
+
+
+if __name__ == "__main__":
+    main()

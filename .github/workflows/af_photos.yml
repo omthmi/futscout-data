@@ -45,6 +45,10 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           TR_MAX: ${{ github.event.inputs.tr_max || '40' }}
         run: node tools/af_transfers.js
+      - name: 비어 있는 이적료를 위키백과 이적 목록으로
+        run: |
+          pip install -q pandas lxml beautifulsoup4
+          python tools/wiki_fees.py
       - name: 받기
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}

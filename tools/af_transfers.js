@@ -51,12 +51,19 @@ function clean(moves) {
   const L = moves.filter(m => m[0] && m[3] !== m[4]).sort((a, b) => a[0].localeCompare(b[0]));
   const out = [];
   for (const m of L) {
-    const dup = out.find(o => days(o[0], m[0]) <= 15 &&
+    // 같은 이동이 두 번: 15일 안 / 보낸·받은 팀이 같으면 75일 안 (발표일·계약 시작일이 따로 들어감)
+    const dup = out.find(o => days(o[0], m[0]) <= ((o[3] && o[3] === m[3] && o[4] && o[4] === m[4]) ? 75 : 15) &&
       ((o[3] === m[3] || clubSim(o[5], m[5])) && (o[4] === m[4] || clubSim(o[6], m[6]))));
     if (!dup) { out.push(m); continue; }
     if (RANK[m[1]] > RANK[dup[1]] || (m[1] === dup[1] && m[2] && !dup[2])) { dup[1] = m[1]; dup[2] = m[2]; }
   }
-  return out;
+  // 'Free agent'인데 받은 팀이 있음 = 자유 이적. 받은 팀 없는 계약 만료 뒤 120일 안에 같은 팀에서 다른 팀으로 간 기록이 있으면 그 줄만 남김
+  for (const m of out) if (m[1] === "rel" && m[4]) m[1] = "free";
+  const keep = out.filter(m => !(m[1] === "rel" && !m[4] && out.some(o => o !== m && o[4] && (o[3] === m[3] || clubSim(o[5], m[5])) && days(o[0], m[0]) <= 120)));
+  // 모름(na)인데 바로 전 임대를 거꾸로 되돌리는 이동 = 임대 복귀
+  for (const m of keep) if (m[1] === "na" && keep.some(o => o[1] === "loan" && o[0] < m[0] && days(o[0], m[0]) <= 1200 &&
+    (o[3] === m[4] || clubSim(o[5], m[6])) && (o[4] === m[3] || clubSim(o[6], m[5])))) m[1] = "ret";
+  return keep;
 }
 
 // API-Football 이름("L. Sané", "Gibson Nana Adu") <-> ESPN 이름
@@ -79,7 +86,7 @@ function nameMatch(afName, espnName) {
 (async () => {
   const afSt = fs.existsSync(AF_STATE) ? JSON.parse(fs.readFileSync(AF_STATE, "utf8")) : { teams: {} };
   const st = fs.existsSync(TR_STATE) ? JSON.parse(fs.readFileSync(TR_STATE, "utf8")) : {};
-  st.teams = st.teams || {}; st.match = st.match || {}; st.day = st.day || {};
+  st.teams = st.teams || {}; st.match = st.match || {}; st.names = st.names || {}; st.day = st.day || {};
   fs.mkdirSync(TR_DIR, { recursive: true });
   const save = () => fs.writeFileSync(TR_STATE, JSON.stringify(st));
   const now = Date.now(), today = new Date().toISOString().slice(0, 10);
@@ -152,7 +159,7 @@ function nameMatch(afName, espnName) {
           if (s > bs) { bs = s; best = [pid]; } else if (s && s === bs) best.push(pid);
         }
         if (best.length > 1 && info.cur) { const rec = best.map(p => [p, lastIn(p)]).sort((a, b) => b[1].localeCompare(a[1])); if (rec[0][1] && rec[0][1] !== rec[1][1]) best = [rec[0][0]]; }
-        if (best.length === 1) { st.match[best[0]] = eid; ok++; } else if (best.length > 1) amb++;
+        if (best.length === 1) { st.match[best[0]] = eid; st.names[eid] = info.name; ok++; } else if (best.length > 1) amb++;
       }
       st.teams[id] = { af, name: T.name || afSt.teams[id].name, done: now, n: R.length, matched: ok };
       console.log(`  ${T.name} (AF ${af}): API-Football 선수 ${R.length}명, ESPN ${espn.size}명 중 짝 ${ok}${amb ? `, 애매 ${amb}` : ""}`);
@@ -192,6 +199,7 @@ function nameMatch(afName, espnName) {
     if (p[eid] && p[eid].length >= rows.length) continue;   // 같은 ESPN 선수에 두 AF 선수가 붙으면 기록이 많은 쪽
     p[eid] = rows; nMoves += rows.length; nFee += rows.filter(r => r[1] === "fee").length;
   }
+  // 이적료가 빠진 최근 이적은 다음 단계(tools/wiki_fees.py)가 위키백과 이적 목록으로 채움
   fs.writeFileSync("transfers.json", JSON.stringify({ generated: new Date().toISOString().slice(0, 10), clubs, p }));
   const done = Object.values(st.teams).filter(t => t.done).length;
   console.log(`TR_SUMMARY calls ${calls} teamsDone ${done}/${Object.keys(W.FS_DATA.WD.teams).length} players ${Object.keys(p).length} moves ${nMoves} withFee ${nFee} size ${fs.statSync("transfers.json").size}`);
