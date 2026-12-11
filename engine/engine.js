@@ -1881,6 +1881,7 @@
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
       case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
       case "/api/coach_page": return await coachPage(q.id);
+      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, model: T.valModel || null }; }   // 몸값(FutScout 계산) 전체
       case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }
