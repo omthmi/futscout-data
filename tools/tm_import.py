@@ -58,29 +58,8 @@ def num(v):
         return None
 
 
-def main():
-    if not os.path.exists(ZIP):
-        print("받는 중", URL)
-        req = urllib.request.Request(URL, headers={"User-Agent": "FutScoutData/1.0"})
-        with urllib.request.urlopen(req, timeout=600) as r, open(ZIP, "wb") as f:
-            while True:
-                b = r.read(1 << 20)
-                if not b:
-                    break
-                f.write(b)
-    print("zip", os.path.getsize(ZIP) // (1 << 20), "MB")
-    z = zipfile.ZipFile(ZIP)
-    players = read_csv(z, "players")
-    transfers = read_csv(z, "transfers")
-
-    ea = json.load(open("ea_index.json"))["players"]
-    # Transfermarkt 선수: 생년월일별
-    by_dob = {}
-    for p in players:
-        d = (p.get("date_of_birth") or "")[:10]
-        if d:
-            by_dob.setdefault(d, []).append(p)
-
+def match_players(ea, by_dob):
+    """EA 선수(dict: 번호 -> first/last/common/birth/team) <-> Transfermarkt 선수. 생년월일이 같고 이름 낱말이 겹치는 사람이 하나일 때"""
     match, miss, amb = {}, 0, 0
     for eid, e in ea.items():
         d = (e.get("birth") or "")[:10]
@@ -104,6 +83,33 @@ def main():
             amb += 1
         else:
             miss += 1
+    return match, miss, amb
+
+
+def main():
+    if not os.path.exists(ZIP):
+        print("받는 중", URL)
+        req = urllib.request.Request(URL, headers={"User-Agent": "FutScoutData/1.0"})
+        with urllib.request.urlopen(req, timeout=600) as r, open(ZIP, "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                f.write(b)
+    print("zip", os.path.getsize(ZIP) // (1 << 20), "MB")
+    z = zipfile.ZipFile(ZIP)
+    players = read_csv(z, "players")
+    transfers = read_csv(z, "transfers")
+
+    ea = json.load(open("ea_index.json"))["players"]
+    # Transfermarkt 선수: 생년월일별
+    by_dob = {}
+    for p in players:
+        d = (p.get("date_of_birth") or "")[:10]
+        if d:
+            by_dob.setdefault(d, []).append(p)
+
+    match, miss, amb = match_players(ea, by_dob)
     print(f"짝짓기: EA 표 선수 {len(ea)}명 중 {len(match)}명 ({len(match) * 100 // max(1, len(ea))}%), 못 찾음 {miss}, 애매 {amb}")
 
     tm2e = {p["player_id"]: eid for eid, p in match.items()}
@@ -129,6 +135,17 @@ def main():
     json.dump(values, open(f"{OUT}/values.json", "w"), ensure_ascii=False, separators=(",", ":"))
     json.dump({"source": "dcaribou/transfermarkt-datasets (current to 2026-07-06)", "matched": len(match), "eaPlayers": len(ea),
                "withFees": len(tr), "fees": sum(len(v) for v in tr.values()), "values": len(values)}, open(f"{OUT}/meta.json", "w"))
+    # EA 전체 선수(state/ea_all.json, tools/ea_all.js)가 있으면: 학습 자료를 245팀 밖까지 늘림 -> state/tm/train_all.json {EA 번호: [가치, 마지막 시즌]}
+    if os.path.exists("state/ea_all.json"):
+        ea_all = json.load(open("state/ea_all.json"))["players"]
+        m2, miss2, amb2 = match_players(ea_all, by_dob)
+        train = {}
+        for k, p in m2.items():
+            mv = num(p.get("market_value_in_eur"))
+            if mv:
+                train[k] = [int(mv), p.get("last_season") or ""]
+        json.dump(train, open(f"{OUT}/train_all.json", "w"), separators=(",", ":"))
+        print(f"EA 전체 {len(ea_all)}명 중 짝 {len(m2)} (못 찾음 {miss2}, 애매 {amb2}), 가치 있음 {len(train)}")
     top = sorted(values.items(), key=lambda x: -x[1][0])[:12]
     print("시장 가치 위:", [(ea[e].get("common") or ea[e].get("last"), v[0] // 1000000) for e, v in top])
     print(f"TM_SUMMARY matched {len(match)} playersWithFees {len(tr)} fees {sum(len(v) for v in tr.values())} values {len(values)}")

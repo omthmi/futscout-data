@@ -1,0 +1,34 @@
+name: 추정 가치 학습 자료 늘리기 (EA 전체 x Transfermarkt)
+# EA FC 전체 선수를 받아(state/ea_all.json) Transfermarkt 가치와 짝짓고(state/tm/train_all.json), 추정 가치(values.json)를 다시 계산
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ea-index
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: EA 전체 선수
+        run: node tools/ea_all.js
+      - name: Transfermarkt 짝짓기 (EA 표 + EA 전체)
+        run: python tools/tm_import.py
+      - name: 추정 가치 다시 계산
+        run: |
+          pip install -q numpy scikit-learn
+          python tools/value_model.py
+      - name: 커밋
+        run: |
+          git add -A values.json state/ea_all.json state/tm
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git commit -m "data: value model trained on all EA players x Transfermarkt"
+          git pull --rebase -X theirs -q origin main
+          git push origin HEAD:main
