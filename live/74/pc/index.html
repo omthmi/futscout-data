@@ -1,12 +1,11 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<base href="https://appassets.androidplatform.net/assets/www/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#ffffff" />
 <title>FutScout · EA FC 27 라인업</title>
-<link rel="icon" href="app_icon.ico" />
+<link rel="icon" href="/app_icon.ico" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet" />
 <style>
@@ -448,7 +447,7 @@ html,body{overflow-anchor:none}
 .sq-row .av{width:42px;height:42px}
 .sq-row .nm{font-weight:700;font-size:14px}
 .sq-row .sub{font-size:11.5px;color:var(--faint)}
-.sq-row .sq-val{font-size:12.5px;font-weight:800;color:var(--muted);white-space:nowrap}.sq-row .sq-val+.ovr-s{margin-left:8px}
+.sq-row .sq-val{text-align:right;font-size:11.5px;color:var(--muted);white-space:nowrap}.sq-row .sq-val+.ovr-s{margin-left:8px}
 .sq-row .flag{width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:-2px;margin-right:3px}
 .sq-row .val{margin-left:auto;text-align:right;font-size:11.5px;color:var(--muted);white-space:nowrap}
 @keyframes swl{from{transform:translateX(36px);opacity:.35}to{transform:none;opacity:1}}
@@ -660,9 +659,6 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 71, "version": "3.0.15", "live": true, "platform": "android"};</script>
-<script src="/live/engine_data.js"></script>
-<script src="/live/engine.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -726,6 +722,19 @@ function photoUrls(p) { return p.ea ? [eaFc27Img(p.ea.id), p.ea.img, p.fmImg] : 
 // EA에 없는 선수 사진: 공개 데이터 저장소(futscout-data)의 목록 (앱 시작 때 /api/remote 로 받음)
 const RPH = { base: "", photos: {} };
 function pphOf(id) { const f = RPH.photos[String(id || "")]; return f ? RPH.base + "pphoto/" + f : ""; }
+// 가치: FutScout가 EA 능력치·나이·포지션·리그·최근 이적료로 계산한 선수 가치 (futscout-data values.json, 앱 시작 때 /api/values)
+//  예전 FotMob '이적 가치'가 있던 곳: 라인업 선수 작은 창 / 선수 창 / 선수 프로필 / 팀 스쿼드(+정렬)
+const VAL_LABEL = "가치", VAL_TIP = "FutScout 계산: EA FC 능력치·나이·포지션·리그·최근 이적료로 매긴 값 (매달 새로 계산)";
+const VALS = { v: {} };
+function valOf(p) { return (p && p.fmId && VALS.v[String(p.fmId)]) || 0; }   // (p.value는 다른 뜻으로도 쓰여서 안 씀: 득점 순위의 골 수 등)
+function loadValues(tries = 0) {
+  api("/api/values", {}, 25000).then(r => {
+    const had = Object.keys(VALS.v).length; VALS.v = r.v || {};
+    if (!Object.keys(VALS.v).length) { if (tries < 6) setTimeout(() => loadValues(tries + 1), 30000); return; }   // 못 받았으면 30초 뒤 다시
+    if (!had) { if (S.view === "team" && S.team) renderTeam(); else if (S.view === "player" && S.player) renderPlayer(); else if (S.view === "match" && S.match) rerenderMatchKeep();
+      if ($("#pmini") && modalCtx) { $("#pmini").innerHTML = miniHtml(modalCtx.p); posMini(); } }
+  }).catch(() => { if (tries < 6) setTimeout(() => loadValues(tries + 1), 30000); });
+}
 function loadRemotePhotos() {
   api("/api/remote", {}, 20000).then(r => {
     const had = Object.keys(RPH.photos).length;
@@ -1841,10 +1850,12 @@ function rerenderMatchKeep() {
 // ======================================================================
 const TTABS = [["overview", "팀 개요"], ["fixtures", "경기"], ["table", "순위"], ["squad", "스쿼드"], ["transfers", "이적"], ["trophies", "트로피"]];
 // 이적료: €35M / €750K (이적 기록용)
+// 이적료·가치: 한국식 단위 (€1.05억 / €3,500만 / €75만) — 예전 FotMob 시절 money()와 같은 모양, 억은 소수 둘째 자리까지
 function feeStr(v) {
   if (!v) return "";
-  if (v >= 1e6) { const m = v / 1e6; return "€" + (m >= 100 ? Math.round(m) : +m.toFixed(m >= 10 ? 1 : 2)) + "M"; }
-  return "€" + Math.round(v / 1e3) + "K";
+  if (v >= 1e8) return "€" + (+(v / 1e8).toFixed(2)) + "억";
+  if (v >= 1e4) return "€" + Math.round(v / 1e4).toLocaleString() + "만";
+  return "€" + Math.round(v).toLocaleString();
 }
 const ymd = s => s ? `${s.slice(0, 4)}. ${+s.slice(5, 7)}.` : "";
 function money(v) {
@@ -2034,7 +2045,7 @@ function teamSquadHtml(d) {
       <div style="min-width:0;flex:1"><div class="nm trunc">${p.num ? `<span class="faint">${esc(p.num)}</span> ` : ""}${esc(p.name)}</div>
         <div class="sub">${p.ccode ? `<img class="flag" src="${esc(flagImg(p.ccode))}" onerror="this.remove()"/>` : ""}${esc(p.nation)}${bits ? " · " + esc(bits) : ""}</div>
         ${p.injury ? `<div class="sub" style="color:#e11d48;font-weight:700">🩹 ${esc(p.injury)}</div>` : ""}</div>
-      ${p.value ? `<span class="sq-val" title="FutScout 추정 가치">${esc(feeStr(p.value))}</span>` : ""}<span class="ovr-s ${ovrCls(ea && ea.ovr)}">${ea ? ea.ovr : "–"}</span></div>`;
+      ${valOf(p) ? `<span class="sq-val" title="${VAL_TIP}">${esc(feeStr(valOf(p)))}</span>` : ""}<span class="ovr-s ${ovrCls(ea && ea.ovr)}">${ea ? ea.ovr : "–"}</span></div>`;
   };
   const coach = d.coach ? `<div class="box pad" style="margin-bottom:12px"><div class="h3" style="margin-bottom:6px">감독</div><div class="sq-row" data-act="coachp" data-t="${esc(d.team.id)}">${imgTag(coachImgs(d.coach), "av")}<div><div class="nm">${esc(d.coach.name)}${d.coach.interim ? ' <span class="faint" style="font-size:11px">(대행)</span>' : ""}</div><div class="sub">${d.coach.ccode ? `<img class="flag" src="${esc(flagImg(d.coach.ccode))}" onerror="this.remove()"/>` : ""}${esc(d.coach.nation)}${d.coach.age ? " · " + d.coach.age + "세" : ""}</div></div></div></div>` : "";
   S.sqsort = S.sqsort || {};
@@ -2042,11 +2053,11 @@ function teamSquadHtml(d) {
     return `<button class="sq-sort ${on ? "on" : ""}" data-act="sqsort" data-g="${gi}" data-k="${key}">${label}${on ? " ▼" : ""}</button>`; };
   return coach + d.squad.map((g, gi) => {
     const k = S.sqsort[gi];
-    const val = { ovr: m => (m.ea && m.ea.ovr) || 0, val: m => m.value || 0 }[k];
+    const val = { ovr: m => (m.ea && m.ea.ovr) || 0, val: m => valOf(m) }[k];
     const list = val ? [...g.members].sort((a, b) => val(b) - val(a)) : g.members;
-    const hasVal = g.members.some(m => m.value);
+    const hasVal = g.members.some(m => valOf(m));
     return `<div class="box pad" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="h3">${esc(g.title)}</span>
-      <span class="row gap4">${sortBtn(gi, "ovr", "EA OVR")}${hasVal ? sortBtn(gi, "val", "추정 가치") : ""}</span></div>${list.map(row).join("")}</div>`;
+      <span class="row gap4">${hasVal ? sortBtn(gi, "val", VAL_LABEL) : ""}${sortBtn(gi, "ovr", "EA OVR")}</span></div>${list.map(row).join("")}</div>`;
   }).join("");
 }
 function teamTransfersHtml(d) {
@@ -2200,8 +2211,8 @@ function playerProfileHtml(d) {
     i.height ? [`${i.height}cm`, "키"] : null,
     i.age ? [`${i.age}세`, birth ? `${birth.getUTCFullYear()}. ${birth.getUTCMonth() + 1}. ${birth.getUTCDate()}.` : "나이"] : null,
     i.country ? [`${i.ccode ? `<img class="flag" src="${esc(flagImg(i.ccode))}" onerror="this.remove()"/>` : ""}${esc(i.ccode || i.country)}`, "국가", true] : null,
-    i.estValue ? [`<i style="font-style:normal" title="EA FC 능력치·나이·포지션·리그·최근 이적료로 계산한 FutScout 추정값 (매달 새로 계산)">${esc(feeStr(i.estValue))}</i>`, "추정 가치", true] : null,
     i.shirt ? [esc(i.shirt), "등번호"] : null,
+    (i.estValue || VALS.v[String(d.player.fmId)]) ? [`<i style="font-style:normal" title="${VAL_TIP}">${esc(feeStr(i.estValue || VALS.v[String(d.player.fmId)]))}</i>`, VAL_LABEL, true] : null,
   ].filter(Boolean);
   out.push(`<div class="box pad" style="margin-bottom:12px"><div class="ib">${cells.map(([v, l, raw]) => `<div><b>${raw ? v : v}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="faint" style="font-size:12px;text-align:center;margin-top:12px">${d.player.posLong ? `포지션 ${esc(d.player.pos)} (${esc(d.player.posLong)})` : ""}</div>
@@ -2329,7 +2340,7 @@ function miniHtml(p) {
         <div class="pm-nm">${esc(ea ? ea.name : p.name)}</div>
         <div class="pm-meta"><span class="pm-pos">${esc(ea ? ea.pos : posOf(p))}</span>${p.num ? `<span>#${esc(p.num)}</span>` : ""}
           ${f ? `<img src="${esc(f)}" onerror="this.remove()"/>` : ""}<span>${esc((ea && ea.nation) || p.nation || "")}</span></div>
-        <div class="pm-meta">${age ? `<span style="color:#fcd34d;font-weight:700">${age}세</span>` : ""}${h ? `${age ? '<span class="d">•</span>' : ""}<span>${esc(h)}cm</span>` : ""}
+        <div class="pm-meta">${age ? `<span style="color:#fcd34d;font-weight:700">${age}세</span>` : ""}${h ? `${age ? '<span class="d">•</span>' : ""}<span>${esc(h)}cm</span>` : ""}${valOf(p) ? `${age || h ? '<span class="d">•</span>' : ""}<span title="${VAL_TIP}">${VAL_LABEL} <b style="color:#fff">${esc(feeStr(valOf(p)))}</b></span>` : ""}
 </div>${formerOf(p) ? `<div class="pm-meta"><span class="fmb">↩</span><span>친정팀 상대 · ${esc(formerOf(p).name)} ${esc(formerOf(p).span)}</span></div>` : ""}${p.sea ? `<div class="pm-meta"><span>${esc(seaText(p))}</span></div>` : ""}
       </div>
       <button class="pm-x" data-act="pmclose" aria-label="닫기">✕</button>
@@ -2410,6 +2421,7 @@ function renderPlayerModal(searchMode = false) {
           </div>
           ${msLine(p) || seaText(p) || formerOf(p) ? `<div style="margin-top:7px;font-size:12px;color:#d1fae5;line-height:1.6">${[msLine(p), seaText(p), formerOf(p) ? `↩ 친정팀 상대 · ${formerOf(p).name} ${formerOf(p).span}` : ""].filter(Boolean).map(x => `<div${x === msLine(p) ? ' class="spo"' : ""}>${esc(x)}</div>`).join("")}</div>` : ""}
           <div class="row gap6" style="flex-wrap:wrap;margin-top:7px;font-size:12px;color:var(--g-soft)">
+            ${valOf(p) ? `<span title="${VAL_TIP}">${VAL_LABEL} <b style="color:#fff">${esc(feeStr(valOf(p)))}</b></span>` : ""}
             ${p.fmId ? `<button class="btn y" style="padding:4px 10px;font-size:11.5px" data-act="profile" data-id="${esc(p.fmId)}">프로필 ›</button>` : ""}
           </div>
           <div class="row gap6" style="flex-wrap:wrap;margin-top:7px;font-size:12px;color:var(--g-soft)">
@@ -2679,7 +2691,7 @@ window.fsBack = function () {
   return false;
 };
 
-loadRemotePhotos();
+loadRemotePhotos(); loadValues();
 applyNospoil();
 // 자동 업데이트: 첫 화면이 제대로 그려지면 "정상" 신호 (받은 새 화면이 고장이면 이 신호가 안 가서 다음 실행에 내장 화면으로 돌아감)
 (function () {
