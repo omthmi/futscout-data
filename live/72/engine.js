@@ -1430,8 +1430,11 @@
     const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600;
     if (stale && !TRD.p) TRD.p = (async () => {
       try {
-        const j = JSON.parse(await httpGet(DATA_BASE + "transfers.json?t=" + Math.floor(now() / 3600), {}, 20000));
-        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "" };
+        const tq = "?t=" + Math.floor(now() / 3600);
+        const [j, vj] = await Promise.all([JSON.parse(await httpGet(DATA_BASE + "transfers.json" + tq, {}, 20000)),
+          httpGet(DATA_BASE + "values.json" + tq, {}, 20000).then(JSON.parse).catch(e => { log("values fail", e); return null; })]);
+        // values.json: FutScout 추정 가치 (EA 능력치·나이·포지션·리그로 계산, 매달 EA 표와 함께)
+        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "", val: (vj && vj.v) || (TRD.v && TRD.v.val) || {}, valModel: (vj && vj.model) || null };
         Store.set("remote_tr", TRD.v);
       } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; }
       finally { TRD.p = null; }
@@ -1741,6 +1744,9 @@
     try { res = await resolveTeam({ id: "es" + teamId, names: [tm.displayName || "", tm.shortDisplayName || ""] }, lg ? lg.id : "", persons, new Set(persons.map(p => p.id)), fast, pstate); }
     catch (e) { log("team resolve fail", e); }
     for (const g of squad) for (const m of g.members) m.ea = res[m.pid] || null;
+    // FutScout 추정 가치 (values.json). 빠른 첫 화면은 기다리지 않고, 전체 화면에서 채움
+    try { const VV = (await transfersData(fast ? 0 : 3000)).val || {}; for (const g of squad) for (const m of g.members) m.value = VV[m.fmId] || null; }
+    catch (e) { log("squad values fail", teamId, e); }
     const ext = await extP;
     // 최고의 선수들 사진: 스쿼드의 EA 사진 -> ESPN -> 위키백과 (이적 탭과 같은 순서)
     try {
@@ -1848,6 +1854,7 @@
     try { career = await careerP; }
     catch (e) { careerErr = e.message; log("espn career fail", aid, e); }
     const transfers = await trP;
+    try { const T = await transfersData(0); const v = (T.val || {})[String(a.id || aid)]; if (v) info.estValue = v; } catch (e) {}
     // 최근 이적료: 임대·임대 복귀를 뺀 가장 최근 이적 (이적료 / 비공개 / 자유 이적)
     const lastMove = transfers.find(t => ["fee", "tr", "free"].includes(t.kind));
     if (lastMove) info.lastFee = { kind: lastMove.kind, fee: lastMove.fee, date: lastMove.date, label: lastMove.label, from: lastMove.from.name, to: lastMove.to.name };
@@ -1874,6 +1881,7 @@
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
       case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
       case "/api/coach_page": return await coachPage(q.id);
+      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, model: T.valModel || null }; }   // 몸값(FutScout 계산) 전체
       case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }

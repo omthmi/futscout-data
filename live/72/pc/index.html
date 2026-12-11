@@ -447,6 +447,7 @@ html,body{overflow-anchor:none}
 .sq-row .av{width:42px;height:42px}
 .sq-row .nm{font-weight:700;font-size:14px}
 .sq-row .sub{font-size:11.5px;color:var(--faint)}
+.sq-row .sq-val{font-size:12.5px;font-weight:800;color:var(--muted);white-space:nowrap}.sq-row .sq-val+.ovr-s{margin-left:8px}
 .sq-row .flag{width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:-2px;margin-right:3px}
 .sq-row .val{margin-left:auto;text-align:right;font-size:11.5px;color:var(--muted);white-space:nowrap}
 @keyframes swl{from{transform:translateX(36px);opacity:.35}to{transform:none;opacity:1}}
@@ -721,6 +722,17 @@ function photoUrls(p) { return p.ea ? [eaFc27Img(p.ea.id), p.ea.img, p.fmImg] : 
 // EA에 없는 선수 사진: 공개 데이터 저장소(futscout-data)의 목록 (앱 시작 때 /api/remote 로 받음)
 const RPH = { base: "", photos: {} };
 function pphOf(id) { const f = RPH.photos[String(id || "")]; return f ? RPH.base + "pphoto/" + f : ""; }
+// 몸값: FutScout가 EA 능력치·나이·포지션·리그·최근 이적료로 계산한 선수 가치 (futscout-data values.json, 앱 시작 때 /api/values)
+//  예전 FotMob '이적 가치'가 있던 곳: 라인업 선수 작은 창 / 선수 창 / 선수 프로필 / 팀 스쿼드(+정렬)
+const VAL_LABEL = "몸값", VAL_TIP = "FutScout 계산: EA FC 능력치·나이·포지션·리그·최근 이적료로 매긴 값 (매달 새로 계산)";
+const VALS = { v: {} };
+function valOf(p) { return (p && (p.value || VALS.v[String(p.fmId || "")])) || 0; }
+function loadValues() {
+  api("/api/values", {}, 25000).then(r => {
+    const had = Object.keys(VALS.v).length; VALS.v = r.v || {};
+    if (!had && Object.keys(VALS.v).length) { if (S.view === "team" && S.team) renderTeam(); else if (S.view === "player" && S.player) renderPlayer(); }
+  }).catch(() => {});
+}
 function loadRemotePhotos() {
   api("/api/remote", {}, 20000).then(r => {
     const had = Object.keys(RPH.photos).length;
@@ -2026,10 +2038,10 @@ function teamSquadHtml(d) {
     const i = S.reg.push({ p, side: null, team }) - 1, ea = p.ea;
     const bits = [p.pos, p.age ? p.age + "세" : "", p.height ? p.height + "cm" : ""].filter(Boolean).join(" · ");
     return `<div class="sq-row" data-act="player" data-i="${i}">${imgTag(photoUrls(p), "av")}
-      <div style="min-width:0"><div class="nm trunc">${p.num ? `<span class="faint">${esc(p.num)}</span> ` : ""}${esc(p.name)}</div>
+      <div style="min-width:0;flex:1"><div class="nm trunc">${p.num ? `<span class="faint">${esc(p.num)}</span> ` : ""}${esc(p.name)}</div>
         <div class="sub">${p.ccode ? `<img class="flag" src="${esc(flagImg(p.ccode))}" onerror="this.remove()"/>` : ""}${esc(p.nation)}${bits ? " · " + esc(bits) : ""}</div>
         ${p.injury ? `<div class="sub" style="color:#e11d48;font-weight:700">🩹 ${esc(p.injury)}</div>` : ""}</div>
-      <span class="ovr-s ${ovrCls(ea && ea.ovr)}">${ea ? ea.ovr : "–"}</span></div>`;
+      ${valOf(p) ? `<span class="sq-val" title="${VAL_TIP}">${esc(feeStr(valOf(p)))}</span>` : ""}<span class="ovr-s ${ovrCls(ea && ea.ovr)}">${ea ? ea.ovr : "–"}</span></div>`;
   };
   const coach = d.coach ? `<div class="box pad" style="margin-bottom:12px"><div class="h3" style="margin-bottom:6px">감독</div><div class="sq-row" data-act="coachp" data-t="${esc(d.team.id)}">${imgTag(coachImgs(d.coach), "av")}<div><div class="nm">${esc(d.coach.name)}${d.coach.interim ? ' <span class="faint" style="font-size:11px">(대행)</span>' : ""}</div><div class="sub">${d.coach.ccode ? `<img class="flag" src="${esc(flagImg(d.coach.ccode))}" onerror="this.remove()"/>` : ""}${esc(d.coach.nation)}${d.coach.age ? " · " + d.coach.age + "세" : ""}</div></div></div></div>` : "";
   S.sqsort = S.sqsort || {};
@@ -2037,9 +2049,11 @@ function teamSquadHtml(d) {
     return `<button class="sq-sort ${on ? "on" : ""}" data-act="sqsort" data-g="${gi}" data-k="${key}">${label}${on ? " ▼" : ""}</button>`; };
   return coach + d.squad.map((g, gi) => {
     const k = S.sqsort[gi];
-    const list = k ? [...g.members].sort((a, b) => ((b.ea && b.ea.ovr) || 0) - ((a.ea && a.ea.ovr) || 0)) : g.members;
+    const val = { ovr: m => (m.ea && m.ea.ovr) || 0, val: m => valOf(m) }[k];
+    const list = val ? [...g.members].sort((a, b) => val(b) - val(a)) : g.members;
+    const hasVal = g.members.some(m => valOf(m));
     return `<div class="box pad" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="h3">${esc(g.title)}</span>
-      <span class="row gap4">${sortBtn(gi, "ovr", "EA OVR")}</span></div>${list.map(row).join("")}</div>`;
+      <span class="row gap4">${hasVal ? sortBtn(gi, "val", VAL_LABEL) : ""}${sortBtn(gi, "ovr", "EA OVR")}</span></div>${list.map(row).join("")}</div>`;
   }).join("");
 }
 function teamTransfersHtml(d) {
@@ -2193,6 +2207,7 @@ function playerProfileHtml(d) {
     i.height ? [`${i.height}cm`, "키"] : null,
     i.age ? [`${i.age}세`, birth ? `${birth.getUTCFullYear()}. ${birth.getUTCMonth() + 1}. ${birth.getUTCDate()}.` : "나이"] : null,
     i.country ? [`${i.ccode ? `<img class="flag" src="${esc(flagImg(i.ccode))}" onerror="this.remove()"/>` : ""}${esc(i.ccode || i.country)}`, "국가", true] : null,
+    (i.estValue || VALS.v[String(d.player.fmId)]) ? [`<i style="font-style:normal" title="${VAL_TIP}">${esc(feeStr(i.estValue || VALS.v[String(d.player.fmId)]))}</i>`, VAL_LABEL, true] : null,
     i.shirt ? [esc(i.shirt), "등번호"] : null,
   ].filter(Boolean);
   out.push(`<div class="box pad" style="margin-bottom:12px"><div class="ib">${cells.map(([v, l, raw]) => `<div><b>${raw ? v : v}</b><span>${esc(l)}</span></div>`).join("")}</div>
@@ -2321,7 +2336,7 @@ function miniHtml(p) {
         <div class="pm-nm">${esc(ea ? ea.name : p.name)}</div>
         <div class="pm-meta"><span class="pm-pos">${esc(ea ? ea.pos : posOf(p))}</span>${p.num ? `<span>#${esc(p.num)}</span>` : ""}
           ${f ? `<img src="${esc(f)}" onerror="this.remove()"/>` : ""}<span>${esc((ea && ea.nation) || p.nation || "")}</span></div>
-        <div class="pm-meta">${age ? `<span style="color:#fcd34d;font-weight:700">${age}세</span>` : ""}${h ? `${age ? '<span class="d">•</span>' : ""}<span>${esc(h)}cm</span>` : ""}
+        <div class="pm-meta">${age ? `<span style="color:#fcd34d;font-weight:700">${age}세</span>` : ""}${h ? `${age ? '<span class="d">•</span>' : ""}<span>${esc(h)}cm</span>` : ""}${valOf(p) ? `${age || h ? '<span class="d">•</span>' : ""}<span title="${VAL_TIP}">${VAL_LABEL} <b style="color:#fff">${esc(feeStr(valOf(p)))}</b></span>` : ""}
 </div>${formerOf(p) ? `<div class="pm-meta"><span class="fmb">↩</span><span>친정팀 상대 · ${esc(formerOf(p).name)} ${esc(formerOf(p).span)}</span></div>` : ""}${p.sea ? `<div class="pm-meta"><span>${esc(seaText(p))}</span></div>` : ""}
       </div>
       <button class="pm-x" data-act="pmclose" aria-label="닫기">✕</button>
@@ -2402,6 +2417,7 @@ function renderPlayerModal(searchMode = false) {
           </div>
           ${msLine(p) || seaText(p) || formerOf(p) ? `<div style="margin-top:7px;font-size:12px;color:#d1fae5;line-height:1.6">${[msLine(p), seaText(p), formerOf(p) ? `↩ 친정팀 상대 · ${formerOf(p).name} ${formerOf(p).span}` : ""].filter(Boolean).map(x => `<div${x === msLine(p) ? ' class="spo"' : ""}>${esc(x)}</div>`).join("")}</div>` : ""}
           <div class="row gap6" style="flex-wrap:wrap;margin-top:7px;font-size:12px;color:var(--g-soft)">
+            ${valOf(p) ? `<span title="${VAL_TIP}">${VAL_LABEL} <b style="color:#fff">${esc(feeStr(valOf(p)))}</b></span>` : ""}
             ${p.fmId ? `<button class="btn y" style="padding:4px 10px;font-size:11.5px" data-act="profile" data-id="${esc(p.fmId)}">프로필 ›</button>` : ""}
           </div>
           <div class="row gap6" style="flex-wrap:wrap;margin-top:7px;font-size:12px;color:var(--g-soft)">
@@ -2671,7 +2687,7 @@ window.fsBack = function () {
   return false;
 };
 
-loadRemotePhotos();
+loadRemotePhotos(); loadValues();
 applyNospoil();
 // 자동 업데이트: 첫 화면이 제대로 그려지면 "정상" 신호 (받은 새 화면이 고장이면 이 신호가 안 가서 다음 실행에 내장 화면으로 돌아감)
 (function () {
