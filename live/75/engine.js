@@ -1427,19 +1427,21 @@
   const TRD = { v: null, p: null };
   async function transfersData(wait) {
     if (!TRD.v) { const sv = Store.get("remote_tr", null); if (sv) TRD.v = sv; }
-    const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600;
+    // 예전 버전(v3.0.13)이 저장한 것엔 가치(val)가 없음 -> 가치가 비었으면 10분마다 다시 받음
+    const noVal = TRD.v && !Object.keys(TRD.v.val || {}).length && now() - (TRD.v.valTry || 0) > 600;
+    const stale = !TRD.v || now() - (TRD.v.t || 0) > 12 * 3600 || noVal;
     if (stale && !TRD.p) TRD.p = (async () => {
       try {
         const tq = "?t=" + Math.floor(now() / 3600);
         const [j, vj] = await Promise.all([JSON.parse(await httpGet(DATA_BASE + "transfers.json" + tq, {}, 20000)),
           httpGet(DATA_BASE + "values.json" + tq, {}, 20000).then(JSON.parse).catch(e => { log("values fail", e); return null; })]);
         // values.json: FutScout 추정 가치 (EA 능력치·나이·포지션·리그로 계산, 매달 EA 표와 함께)
-        TRD.v = { t: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "", val: (vj && vj.v) || (TRD.v && TRD.v.val) || {}, valModel: (vj && vj.model) || null };
+        TRD.v = { t: now(), valTry: now(), clubs: j.clubs || {}, p: j.p || {}, generated: j.generated || "", val: (vj && vj.v) || (TRD.v && TRD.v.val) || {}, valModel: (vj && vj.model) || null };
         Store.set("remote_tr", TRD.v);
-      } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; }
+      } catch (e) { log("transfers data fail", e); if (!TRD.v) TRD.v = { t: now() - 12 * 3600 + 600, clubs: {}, p: {} }; TRD.v.valTry = now(); }
       finally { TRD.p = null; }
     })();
-    if (wait && TRD.p && !TRD.v) await Promise.race([TRD.p, new Promise(r => setTimeout(r, wait))]);
+    if (wait && TRD.p && (!TRD.v || !Object.keys(TRD.v.val || {}).length)) await Promise.race([TRD.p, new Promise(r => setTimeout(r, wait))]);
     return TRD.v || { clubs: {}, p: {} };
   }
   const TR_LABEL = { fee: "", tr: "이적료 비공개", free: "자유 이적", loan: "임대", ret: "임대 복귀", rel: "계약 해지", na: "" };
@@ -1881,7 +1883,7 @@
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
       case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
       case "/api/coach_page": return await coachPage(q.id);
-      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, model: T.valModel || null }; }   // 몸값(FutScout 계산) 전체
+      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, model: T.valModel || null }; }   // 가치(FutScout 계산) 전체
       case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }
