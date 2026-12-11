@@ -2,7 +2,7 @@
 import json, sys, urllib.request
 for s in sys.argv[1].split(","):
     try:
-        d = json.load(urllib.request.urlopen(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{s}/scoreboard?dates=20261101-20261210&limit=300", timeout=30))
+        d = json.load(urllib.request.urlopen(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{s}/scoreboard?dates=20261206", timeout=30))
         L = (d.get("leagues") or [{}])[0]
         t = json.load(urllib.request.urlopen(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{s}/teams", timeout=30))
         ts = t["sports"][0]["leagues"][0]["teams"]
