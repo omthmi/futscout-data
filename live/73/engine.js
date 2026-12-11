@@ -1744,6 +1744,9 @@
     try { res = await resolveTeam({ id: "es" + teamId, names: [tm.displayName || "", tm.shortDisplayName || ""] }, lg ? lg.id : "", persons, new Set(persons.map(p => p.id)), fast, pstate); }
     catch (e) { log("team resolve fail", e); }
     for (const g of squad) for (const m of g.members) m.ea = res[m.pid] || null;
+    // FutScout 추정 가치 (values.json). 빠른 첫 화면은 기다리지 않고, 전체 화면에서 채움
+    try { const VV = (await transfersData(fast ? 0 : 3000)).val || {}; for (const g of squad) for (const m of g.members) m.value = VV[m.fmId] || null; }
+    catch (e) { log("squad values fail", teamId, e); }
     const ext = await extP;
     // 최고의 선수들 사진: 스쿼드의 EA 사진 -> ESPN -> 위키백과 (이적 탭과 같은 순서)
     try {
@@ -1878,6 +1881,7 @@
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
       case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
       case "/api/coach_page": return await coachPage(q.id);
+      case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, model: T.valModel || null }; }   // 가치(FutScout 계산) 전체
       case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }
