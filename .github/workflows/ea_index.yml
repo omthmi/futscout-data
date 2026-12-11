@@ -21,6 +21,8 @@ jobs:
           node-version: "20"
       - name: 짝짓기
         run: node tools/ea_index.js
+      - name: EA 전체 선수 (앱용 나머지 EA 표 + 가치 학습 자료)
+        run: node tools/ea_all.js
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: FutScout 추정 가치 (새 EA 능력치·나이로 다시 계산)
@@ -29,7 +31,7 @@ jobs:
           python tools/value_model.py
       - name: 바뀌었으면 커밋
         run: |
-          git add ea_index.json ea_index_meta.json values.json
+          git add ea_index.json ea_index_meta.json values.json ea_all.json ea_all_meta.json state/ea_all.json
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions"; git config user.email "actions@github.com"
           git commit -m "data: EA 능력치 표 $(date -u +%Y-%m-%d)"

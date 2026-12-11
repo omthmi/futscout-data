@@ -138,7 +138,16 @@ def main():
             return int(round(v / 1e5) * 1e5)
         return int(round(v / 1e6) * 1e6)
     out = {e: rnd(v) for e, v in zip(ids, est)}
-    json.dump({"generated": str(today), "model": model, "v": out}, open("values.json", "w"), separators=(",", ":"))
+    # 245팀 밖 EA 선수 (EA 번호 기준, 앱의 '나머지 EA 표'와 같은 선수들): 이적료·출전 정보 없이 계산
+    ext = {}
+    if EA_ALL:
+        in_ix = set(str(p.get("id")) for p in ea.values())
+        eids = [k for k, p in EA_ALL.items() if k not in in_ix and p.get("birth")]
+        if eids:
+            XE = np.array([feats(EA_ALL[k], today, None, None, F) for k in eids], float)
+            ext = {k: rnd(v) for k, v in zip(eids, np.exp(comb(G.predict(XE), R.predict(XE))))}
+    json.dump({"generated": str(today), "model": model, "v": out, "e": ext}, open("values.json", "w"), separators=(",", ":"))
+    print(f"245팀 밖 EA 선수 가치 {len(ext)}명")
     top = sorted(out.items(), key=lambda x: -x[1])[:10]
     print("위 10:", [((ea[e].get("common") or ea[e].get("last")), v // 1000000) for e, v in top])
     print(f"VALUE_SUMMARY players {len(out)}")

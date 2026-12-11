@@ -16,9 +16,8 @@ jobs:
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
-      - name: EA 전체 선수 (25일 안에 받은 게 있으면 건너뜀)
-        run: |
-          if [ -f state/ea_all.json ] && [ $(( ($(date +%s) - $(date -d "$(python3 -c 'import json;print(json.load(open("state/ea_all.json"))["generated"])')" +%s)) / 86400 )) -lt 25 ]; then echo "최근 것 사용"; else node tools/ea_all.js; fi
+      - name: EA 전체 선수 (앱용 나머지 EA 표 ea_all.json 도 같이)
+        run: node tools/ea_all.js
       - name: ESPN 출전 기록 (245팀 선수)
         run: node tools/espn_play.js
       - name: Transfermarkt 짝짓기 (EA 표 + EA 전체)
@@ -30,7 +29,7 @@ jobs:
           python tools/value_model.py
       - name: 커밋
         run: |
-          git add -A values.json state/ea_all.json state/tm state/espn_play.json
+          git add -A values.json ea_all.json ea_all_meta.json state/ea_all.json state/tm state/espn_play.json
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions"; git config user.email "actions@github.com"
           git commit -m "data: value model trained on all EA players x Transfermarkt"
