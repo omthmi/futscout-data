@@ -6,12 +6,12 @@
 // - 결과: transfers.json = { generated, clubs: {AF팀: 이름}, p: {ESPN선수: [[날짜, 종류, 이적료(유로)|null, 보낸팀AF, 받은팀AF], ...]} }
 //   종류: fee(이적료 공개) tr(이적, 이적료 비공개) free(자유 이적) loan(임대) ret(임대 복귀) rel(계약 해지) na(모름)
 // - 다시 받는 때: 처음 한 번 + 이적시장이 끝난 뒤(2월 4일·11일, 9월 3일·10일 지나면 한 번씩)
-// 실행: APIFOOTBALL_KEY=... node tools/af_transfers.js   (TR_MAX=이번에 쓸 최대 호출 수, 기본 40 / 하루 최대 45)
+// 실행: APIFOOTBALL_KEY=... node tools/af_transfers.js   (TR_MAX=이번에 쓸 최대 호출 수, 기본 = 남은 한도 전부)
 const fs = require("fs");
 const KEY = process.env.APIFOOTBALL_KEY || "";
 const BASE = "https://v3.football.api-sports.io/";
 const AF_STATE = "state/af_state.json", TR_STATE = "state/tr_state.json", TR_DIR = "state/tr";
-const RUN_MAX = +(process.env.TR_MAX || 40), DAY_MAX = 45, KEEP = 3;
+const RUN_MAX = +(process.env.TR_MAX || 97), DAY_MAX = 97, KEEP = 3;   // 이적 기록이 먼저: 남은 한도를 다 씀 (사진 수집은 그 뒤 남는 만큼)
 const W = global.window = global;
 global.localStorage = { _: {}, getItem(k) { return this._[k] ?? null; }, setItem(k, v) { this._[k] = String(v); } };
 eval(fs.readFileSync("engine/engine_data.js", "utf8").replace("window.FS_DATA", "W.FS_DATA"));

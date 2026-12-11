@@ -107,8 +107,10 @@ function matchPlayer(p, list) {
   const now = Date.now();
   const fresh = id => st.teams[id] && st.teams[id].done && now - st.teams[id].done < REFRESH_DAYS * 864e5;
   const coachOld = id => fresh(id) && st.teams[id].af && !(st.coaches[id] && st.coaches[id].v === 2);   // 감독 고르는 방식이 바뀐 뒤 다시
+  // AF_TEAMS_ONLY=1: API-Football 팀 번호만 찾음 (이적 기록 수집이 먼저 쓸 수 있게). 사진·감독은 안 받음
+  const TEAMS_ONLY = !!process.env.AF_TEAMS_ONLY;
   const due = Object.keys(W.FS_DATA.WD.teams)
-    .filter(id => !fresh(id) || coachOld(id))
+    .filter(id => TEAMS_ONLY ? !(st.teams[id] && (st.teams[id].af || st.teams[id].miss)) : (!fresh(id) || coachOld(id)))
     .sort((a, b) => ((st.teams[a] || {}).done || 0) - ((st.teams[b] || {}).done || 0));
   console.log(`다시 받을 팀 ${due.length}/${Object.keys(W.FS_DATA.WD.teams).length}`);
   let newPh = 0, doneTeams = 0, noEaTotal = 0, matched = 0;
@@ -116,7 +118,7 @@ function matchPlayer(p, list) {
     if (calls >= budget) break;
     try {
       const onlyCoach = coachOld(id);
-      const t = onlyCoach ? await E.handle(`/api/team?id=${id}&fast=1`) : await E.handle(`/api/team?id=${id}`);   // ESPN 스쿼드 + EA 매칭 (EA에 없는 선수 찾기)
+      const t = (onlyCoach || TEAMS_ONLY) ? await E.handle(`/api/team?id=${id}&fast=1`) : await E.handle(`/api/team?id=${id}`);   // ESPN 스쿼드 + EA 매칭 (EA에 없는 선수 찾기)
       const T = t.team, mem = (t.squad || []).flatMap(g => g.members);
       const noEa = mem.filter(m => !m.ea && m.fmId);
       const ts = st.teams[id] = st.teams[id] || {};
@@ -134,9 +136,10 @@ function matchPlayer(p, list) {
           const q = al ? norm(al).replace(/\b(fc|1)\b/g, "").trim() : (toks(T.name).sort((a, b) => b.length - a.length)[0] || norm(T.name));
           if (q.length >= 3) pick = pickTeam(T.name, (await af(`teams?search=${encodeURIComponent(q)}`)).map(x => ({ id: x.team.id, name: x.team.name, national: x.team.national, country: x.team.country })), cc);
         }
-        if (!pick) { ts.done = now; ts.miss = "team"; console.log(`  ${T.name}: API-Football 팀을 못 찾음`); continue; }
+        if (!pick) { if (!TEAMS_ONLY) ts.done = now; ts.miss = "team"; console.log(`  ${T.name}: API-Football 팀을 못 찾음`); continue; }
         ts.af = pick.id; ts.afName = pick.name;
       }
+      if (TEAMS_ONLY) { console.log(`  ${T.name}: API-Football 팀 ${ts.af} (${ts.afName})`); save(); continue; }
       // 감독: 지금 이 팀을 맡고 있는(경력에 끝난 날 없음) 사람 -> 사진 + 경력
       const ch = await af(`coachs?team=${ts.af}`);
       // 끝난 날이 없는 이 팀 경력이 여러 명일 수 있음(예전 자료가 안 닫힘) -> 시작일이 가장 늦은 사람

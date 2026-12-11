@@ -13,7 +13,7 @@ on:
         required: false
         default: ""
       tr_max:
-        description: "이적 기록에 쓸 최대 호출 수 (기본 40, 하루 45까지)"
+        description: "이적 기록에 쓸 최대 호출 수 (기본 = 남은 한도 전부)"
         required: false
         default: ""
       wiki:
@@ -40,10 +40,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: 이적 기록 (팀마다 1번, 처음 한 번 + 이적시장이 끝난 뒤)
+      - name: API-Football 팀 번호 먼저 (이적 기록용, 나라별 팀 목록은 저장해 둔 것 사용)
         env:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
-          TR_MAX: ${{ github.event.inputs.tr_max || '40' }}
+          AF_TEAMS_ONLY: "1"
+        run: node tools/af_collect.js
+      - name: 이적 기록 (팀마다 1번, 처음 한 번 + 이적시장이 끝난 뒤) — 사진보다 먼저, 남은 한도를 다 씀
+        env:
+          APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
+          TR_MAX: ${{ github.event.inputs.tr_max || '97' }}
         run: node tools/af_transfers.js
       - name: 비어 있는 이적료를 위키백과 이적 목록으로
         run: |
