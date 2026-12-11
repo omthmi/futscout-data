@@ -1744,6 +1744,9 @@
     try { res = await resolveTeam({ id: "es" + teamId, names: [tm.displayName || "", tm.shortDisplayName || ""] }, lg ? lg.id : "", persons, new Set(persons.map(p => p.id)), fast, pstate); }
     catch (e) { log("team resolve fail", e); }
     for (const g of squad) for (const m of g.members) m.ea = res[m.pid] || null;
+    // FutScout 추정 가치 (values.json). 빠른 첫 화면은 기다리지 않고, 전체 화면에서 채움
+    try { const VV = (await transfersData(fast ? 0 : 3000)).val || {}; for (const g of squad) for (const m of g.members) m.value = VV[m.fmId] || null; }
+    catch (e) { log("squad values fail", teamId, e); }
     const ext = await extP;
     // 최고의 선수들 사진: 스쿼드의 EA 사진 -> ESPN -> 위키백과 (이적 탭과 같은 순서)
     try {
