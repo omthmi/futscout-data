@@ -1,0 +1,33 @@
+name: Transfermarkt 데이터셋 한 번 받기 (2026년 7월까지)
+# 공개 데이터셋(dcaribou/transfermarkt-datasets)을 받아 우리 선수와 짝짓고, 이적료(빈칸 채우기)와 시장 가치(추정 가치 학습용)만 state/tm 에 남김
+# 데이터셋 업데이트가 멈춰 있어서 손으로 한 번만. 다시 업데이트되면 다시 돌리면 됨
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: af-photos
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: python tools/tm_import.py
+      - name: 이적 기록 다시 만들기 (TM 이적료 + 위키)
+        run: |
+          node tools/af_transfers.js
+          pip install -q pandas lxml beautifulsoup4
+          python tools/wiki_fees.py
+      - name: 커밋
+        run: |
+          git add -A transfers.json state
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git commit -m "data: Transfermarkt dataset (to 2026-07) -> fees + values for training"
+          git pull --rebase -q origin main
+          git push origin HEAD:main

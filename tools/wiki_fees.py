@@ -202,6 +202,49 @@ def fill(T, names, clubs, pools):
     return filled
 
 
+def merge_tm(T):
+    """Transfermarkt 데이터셋(2026년 7월까지, tools/tm_import.py)의 이적료: 빈 이적료를 먼저 채우고(값이 다르면 TM), 우리 기록에 없는 이적은 더함"""
+    fn = "state/tm/transfers.json"
+    if not os.path.exists(fn):
+        return 0, 0
+    tm = json.load(open(fn))
+    clubs = T.setdefault("clubs", {})
+    exact = {}
+    for k, n in clubs.items():
+        exact.setdefault(" ".join(sorted(toks(n))), k)
+    def key(tid, name):
+        k = exact.get(" ".join(sorted(toks(name))))
+        if k:
+            return int(k) if str(k).isdigit() else k
+        kk = "t" + str(tid)
+        clubs[kk] = name
+        return kk
+    filled = added = 0
+    for eid, moves in tm.items():
+        rows = T["p"].setdefault(eid, [])
+        for d, fee, fid, fname, tid, tname in moves:
+            if not d:
+                continue
+            best = None
+            for r in rows:
+                if r[0] and days_between(r[0], d) <= 60 and (club_sim(fname, clubs.get(str(r[3]), "")) or club_sim(tname, clubs.get(str(r[4]), ""))):
+                    best = r
+                    break
+            if best:
+                if best[1] != "loan" and best[2] != fee:
+                    best[1], best[2] = "fee", fee
+                    filled += 1
+            else:
+                rows.append([d, "fee", fee, key(fid, fname), key(tid, tname)])
+                added += 1
+        rows.sort(key=lambda r: r[0], reverse=True)
+    return filled, added
+
+
+def days_between(a, b):
+    return abs((datetime.date.fromisoformat(a[:10]) - datetime.date.fromisoformat(b[:10])).days)
+
+
 def main():
     T = json.load(open("transfers.json"))
     st = json.load(open("state/tr_state.json")) if os.path.exists("state/tr_state.json") else {}
@@ -217,6 +260,9 @@ def main():
             if pid in match:
                 names.setdefault(match[pid], set()).add(nm)
 
+    tm_filled, tm_added = merge_tm(T)
+    clubs = T["clubs"]
+    print(f"Transfermarkt(2026년 7월까지): 이적료 채움/고침 {tm_filled}, 새로 더한 이적 {tm_added}")
     today = datetime.date.today()
     os.makedirs(CACHE, exist_ok=True)
     pages, fetched, missing = {}, 0, 0
@@ -285,7 +331,7 @@ def main():
         return out
     filled2 = fill(T, names, clubs, by_season)
     left = sum(1 for mv in T["p"].values() for m in mv if m[1] in ("tr", "na") and m[0] >= str(FIRST_YEAR))
-    print(f"WIKI_SUMMARY listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
+    print(f"WIKI_SUMMARY tmFilled {tm_filled} tmAdded {tm_added} listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
     json.dump(T, open("transfers.json", "w"), ensure_ascii=False, separators=(",", ":"))
 
 
