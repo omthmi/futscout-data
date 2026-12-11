@@ -21,11 +21,17 @@ jobs:
           node-version: "20"
       - name: 짝짓기
         run: node tools/ea_index.js
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: FutScout 추정 가치 (새 EA 능력치·나이로 다시 계산)
+        run: |
+          pip install -q numpy scikit-learn
+          python tools/value_model.py
       - name: 바뀌었으면 커밋
         run: |
-          git add ea_index.json ea_index_meta.json
+          git add ea_index.json ea_index_meta.json values.json
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions"; git config user.email "actions@github.com"
           git commit -m "data: EA 능력치 표 $(date -u +%Y-%m-%d)"
-          git pull --rebase -q origin main
+          git pull --rebase -X theirs -q origin main
           git push origin HEAD:main
