@@ -9,13 +9,5 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          for s in $(echo "${{ github.event.inputs.slugs }}" | tr ',' ' '); do
-            j=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/scoreboard?dates=20261101-20261210&limit=300")
-            echo "$s => $(echo "$j" | python3 -c 'import json,sys
-d=json.load(sys.stdin); L=(d.get("leagues") or [{}])[0]
-print(L.get("name"), "|", L.get("abbreviation"), "| events", len(d.get("events",[])), "|", ((L.get("logos") or [{}])[0]).get("href",""))' 2>&1)"
-            t=$(curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/$s/teams")
-            echo "   teams: $(echo "$t" | python3 -c 'import json,sys
-d=json.load(sys.stdin); ts=d["sports"][0]["leagues"][0]["teams"]; print(len(ts), [x["team"]["displayName"] for x in ts][:4])' 2>&1)"
-          done
+      - uses: actions/checkout@v4
+      - run: python3 tools/espn_probe.py "${{ github.event.inputs.slugs }}"
