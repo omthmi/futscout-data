@@ -17,7 +17,7 @@ COUNTRIES = ["English", "Spanish", "Italian", "German", "French", "Dutch", "Port
 FIRST_YEAR = 2022
 RATE = {"£": 1.17, "€": 1.0, "$": 0.92}
 STOP = set("fc cf afc sc ac cd club de sk fk if bk ssc as ss us sv vfb vfl tsg 1 rc ud sd ca the calcio football cp sl".split())
-ALIAS = {"munich": "munchen", "internazionale": "inter", "wolverhampton": "wolves", "utd": "united", "manchester united": "man united"}
+ALIAS = {"spurs": "tottenham", "qpr": "queens park rangers", "munich": "munchen", "internazionale": "inter", "wolverhampton": "wolves", "utd": "united", "manchester united": "man united"}
 
 
 def norm(s):
@@ -114,6 +114,21 @@ def parse_page(html, page_club=""):
             section = el.get_text(" ", strip=True).replace("[edit]", "").strip()
             continue
         if "wikitable" not in (el.get("class") or []):
+            continue
+        if "football-squad" in (el.get("class") or []):
+            # 팀별 In/Out 명단 (독일·스페인·프랑스식): "선수 (from 팀)", "(on loan to 팀)" — 날짜·이적료 없음
+            for tr in el.find_all("tr"):
+                fn = tr.find(class_="fn")
+                it = tr.find("i")
+                if not fn or not it:
+                    continue
+                note = it.get_text(" ", strip=True)
+                m = re.search(r"\b(from|to)\s+(.+?)\)?$", note.strip("() "), re.I)
+                if not m:
+                    continue
+                other = m.group(2).strip()
+                fr, to = (other, section) if m.group(1).lower() == "from" else (section, other)
+                rows.append(["", fn.get_text(" ", strip=True), fr, to, note])
             continue
         try:
             df = pd.read_html(io.StringIO(str(el)))[0]
@@ -352,8 +367,11 @@ def merge_wiki_moves(T, pages, since):
             pn = norm(re.sub(r"\(.*?\)", "", player))
             if not pn or not (fr or to):
                 continue
-            cands = [c for c in by_last.get(pn.split(" ")[-1], []) if max(name_match(c[1], player), name_match(player, c[1])) >= 2
-                     and (club_sim(c[2], fr) or club_sim(c[2], to))]
+            named = [(c, max(name_match(c[1], player), name_match(player, c[1]))) for c in by_last.get(pn.split(" ")[-1], [])]
+            named = [x for x in named if x[1] >= 2]
+            cands = [c for c, sc in named if club_sim(c[2], fr) or club_sim(c[2], to)]
+            if not cands:   # EA 팀 이름이 다를 때(Spurs, QPR, 라이선스 없는 가짜 이름): 성·이름이 똑같은 사람이 하나뿐이면
+                cands = [c for c, sc in named if sc == 3]
             if len(cands) != 1:
                 continue
             eid = cands[0][0]
@@ -409,12 +427,12 @@ def main():
             fn = f"{CACHE}/{norm(title).replace(' ', '_')}.json"
             cached = json.load(open(fn)) if os.path.exists(fn) else None
             settled = cached and cached.get("fetched", "") >= str(we + datetime.timedelta(days=45))
-            stale = not cached or (cached.get("v") != 2 and ws >= datetime.date(2025, 5, 1)) or (not settled and cached.get("fetched", "") < str(today - datetime.timedelta(days=7)))
+            stale = not cached or (cached.get("v") != 3 and ws >= datetime.date(2025, 5, 1)) or (not settled and cached.get("fetched", "") < str(today - datetime.timedelta(days=7)))
             if stale:
                 try:
                     html = fetch(title)
                     rows = parse_page(html) if html else []
-                    cached = {"v": 2, "title": title, "fetched": str(today), "exists": bool(html), "rows": rows}
+                    cached = {"v": 3, "title": title, "fetched": str(today), "exists": bool(html), "rows": rows}
                     json.dump(cached, open(fn, "w"), ensure_ascii=False)
                     fetched += 1
                     time.sleep(1)
