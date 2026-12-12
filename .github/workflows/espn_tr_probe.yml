@@ -1,8 +1,0 @@
-name: (확인용) ESPN 이적 자료 주소 찾기
-on: workflow_dispatch
-jobs:
-  probe:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 tools/espn_tr_probe.py

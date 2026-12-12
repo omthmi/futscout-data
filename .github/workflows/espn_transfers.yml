@@ -1,0 +1,32 @@
+name: ESPN 이적 기록 받기 (2008 ~ 2025)
+# ESPN transactions (키·한도 없음). 지난 해는 한 번만, 올해·작년만 다시 받음. 그다음 transfers.json 다시 만들기
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: af-photos
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: python tools/espn_transfers.py
+      - name: transfers.json 다시 만들기 (ESPN + Transfermarkt + 위키)
+        run: |
+          node tools/af_transfers.js
+          pip install -q pandas lxml beautifulsoup4
+          python tools/wiki_fees.py
+      - name: 커밋
+        run: |
+          git add -A transfers.json state
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git commit -m "data: ESPN transfers history"
+          git pull --rebase -X theirs -q origin main
+          git push origin HEAD:main

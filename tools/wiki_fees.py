@@ -202,6 +202,52 @@ def fill(T, names, clubs, pools):
     return filled
 
 
+ESPN_KIND = {"Loan": "loan", "Free": "free", "Undisclosed": "tr", "Swap": "tr", "Allocation": "tr", "Fee": "fee"}
+
+
+def merge_espn(T):
+    """ESPN 이적 기록(tools/espn_transfers.py, 2008~2025): 우리 기록에 없는 이동을 더하고, 종류를 모르던 이동은 ESPN 종류로.
+    선수 = ESPN 번호(그대로), 팀 키 = "e"+ESPN 팀 번호"""
+    d = "state/espn_tr"
+    if not os.path.isdir(d):
+        return 0, 0
+    teams = json.load(open("state/espn_teams.json")) if os.path.exists("state/espn_teams.json") else {}
+    clubs = T.setdefault("clubs", {})
+    seen, added, fixed = set(), 0, 0
+    for f in sorted(os.listdir(d)):
+        for date, aid, fr, to, typ, disp, amt in json.load(open(f"{d}/{f}")):
+            if not date or fr == to or (aid, date, fr, to) in seen:
+                continue
+            seen.add((aid, date, fr, to))
+            kind = ESPN_KIND.get(typ, "na")
+            fee = parse_fee(disp) if kind == "fee" else None
+            if kind == "fee" and not fee:
+                kind = "tr"
+            fk, tk = ("e" + fr) if fr else "", ("e" + to) if to else ""
+            for k, t in ((fk, fr), (tk, to)):
+                if k and k not in clubs:
+                    clubs[k] = (teams.get(t) or {}).get("name", "")
+            fname, tname = clubs.get(fk, ""), clubs.get(tk, "")
+            rows = T["p"].setdefault(str(aid), [])
+            dup = None
+            for r in rows:
+                if r[0] and days_between(r[0], date) <= 25 and (club_sim(fname, clubs.get(str(r[3]), "")) or club_sim(tname, clubs.get(str(r[4]), ""))):
+                    dup = r
+                    break
+            if dup:
+                if dup[1] in ("tr", "na") and kind in ("loan", "free", "fee"):
+                    dup[1] = kind
+                    if fee and not dup[2]:
+                        dup[2] = fee
+                    fixed += 1
+                continue
+            rows.append([date, kind, fee, fk, tk])
+            added += 1
+    for rows in T["p"].values():
+        rows.sort(key=lambda r: r[0], reverse=True)
+    return added, fixed
+
+
 def merge_tm(T):
     """Transfermarkt 데이터셋(2026년 7월까지, tools/tm_import.py)의 이적료: 빈 이적료를 먼저 채우고(값이 다르면 TM), 우리 기록에 없는 이적은 더함"""
     fn = "state/tm/transfers.json"
@@ -260,6 +306,8 @@ def main():
             if pid in match:
                 names.setdefault(match[pid], set()).add(nm)
 
+    es_added, es_fixed = merge_espn(T)
+    print(f"ESPN(2008~2025): 새로 더한 이적 {es_added}, 종류를 고친 이적 {es_fixed}")
     tm_filled, tm_added = merge_tm(T)
     clubs = T["clubs"]
     print(f"Transfermarkt(2026년 7월까지): 이적료 채움/고침 {tm_filled}, 새로 더한 이적 {tm_added}")
@@ -331,7 +379,7 @@ def main():
         return out
     filled2 = fill(T, names, clubs, by_season)
     left = sum(1 for mv in T["p"].values() for m in mv if m[1] in ("tr", "na") and m[0] >= str(FIRST_YEAR))
-    print(f"WIKI_SUMMARY tmFilled {tm_filled} tmAdded {tm_added} listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
+    print(f"WIKI_SUMMARY espnAdded {es_added} tmFilled {tm_filled} tmAdded {tm_added} listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
     json.dump(T, open("transfers.json", "w"), ensure_ascii=False, separators=(",", ":"))
 
 
