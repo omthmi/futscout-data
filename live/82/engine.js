@@ -646,10 +646,13 @@
       homeScore: typeof sc(h) === "object" ? (sc(h).displayValue ?? "") : sc(h), awayScore: typeof sc(a) === "object" ? (sc(a).displayValue ?? "") : sc(a),
       status: code, liveTime: txt, round: "" };
   }
-  async function matchesForDate(isoDate) {
+  // lgIds: 화면 필터에서 켠 리그만 ESPN에 요청 (v3.0.21~, 없으면 전부)
+  async function matchesForDate(isoDate, lgIds) {
     const today = ptDateOf(new Date().toISOString());
     const ttl = isoDate === today ? 45 : (isoDate < today ? 3600 : 600);
-    const slugs = Object.keys(LG_OF_SLUG), days = [ymd(isoDate, 0), ymd(isoDate, 1)];
+    const want = lgIds && lgIds.length ? new Set(lgIds.map(String)) : null;
+    const slugs = Object.keys(LG_OF_SLUG).filter(s => !want || want.has(String(LG_OF_SLUG[s].id))), days = [ymd(isoDate, 0), ymd(isoDate, 1)];
+    if (!slugs.length) return [];
     const jobs = [];
     for (const s of slugs) for (const d of days) jobs.push([s, d]);
     let fails = 0;
@@ -1495,6 +1498,9 @@
   // AF 팀 -> 화면용 팀 (우리 앱에 있는 팀이면 ESPN 번호·로고로 -> 누르면 팀 페이지)
   function trClub(afId, T, R) {
     if (!afId) return { id: "", name: "", logo: "" };
+    const k = String(afId);
+    if (k[0] === "e") return { id: k.slice(1), name: (T.clubs || {})[k] || "", logo: ES_TEAM_IMG(k.slice(1)), af: "" };   // ESPN 이적 기록(팀 = ESPN 번호)
+    if (!/^\d+$/.test(k)) return { id: "", name: (T.clubs || {})[k] || "", logo: "", af: "" };                     // Transfermarkt("t…")·위키("w:…")만 아는 팀
     const es = (R.teams || {})[afId];
     return { id: es ? String(es) : "", name: (T.clubs || {})[afId] || "", logo: es ? ES_TEAM_IMG(es) : `https://media.api-sports.io/football/teams/${afId}.png`, af: String(afId) };
   }
@@ -1508,8 +1514,8 @@
     if (!tr || !(tr.in || []).length && !(tr.out || []).length) return tr;
     try {
       const [T, R] = await Promise.all([transfersData(3000), remoteData(3000)]);
-      const myAf = Object.keys(R.teams || {}).filter(k => String(R.teams[k]) === String(teamId));
-      if (!myAf.length || !T.p) return tr;
+      const myAf = Object.keys(R.teams || {}).filter(k => String(R.teams[k]) === String(teamId)).concat(["e" + teamId]);   // API-Football 팀 번호 + ESPN 팀 키
+      if (!T.p) return tr;
       const fill = (x, dir) => {
         const rows = (T.p[String(x.fmId)] || []).filter(r => myAf.includes(String(dir === "in" ? r[4] : r[3])) && r[1] !== "ret");
         const r = rows[0];
@@ -1925,7 +1931,8 @@
     const q = Object.fromEntries(u.searchParams.entries());
     const body = opts && opts.body ? JSON.parse(opts.body) : {};
     switch (u.pathname) {
-      case "/api/matches": return { leagues: await matchesForDate(q.date), allLeagues: D.LEAGUES.map(l => ({ id: l.id, name: l.name, country: l.country })) };
+      case "/api/matches": return { leagues: await matchesForDate(q.date, q.lg ? String(q.lg).split(",").filter(Boolean) : null),
+        allLeagues: D.LEAGUES.map(l => ({ id: l.id, name: l.name, country: l.country, extra: !!l.extra })) };
       case "/api/player": return await playerDetail(q.id);
       case "/api/team": return await teamDetail(q.id, q.fast === "1");
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
