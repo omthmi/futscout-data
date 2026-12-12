@@ -725,11 +725,11 @@ function pphOf(id) { const f = RPH.photos[String(id || "")]; return f ? RPH.base
 // 가치: FutScout가 EA 능력치·나이·포지션·리그·최근 이적료로 계산한 선수 가치 (futscout-data values.json, 앱 시작 때 /api/values)
 //  예전 FotMob '이적 가치'가 있던 곳: 라인업 선수 작은 창 / 선수 창 / 선수 프로필 / 팀 스쿼드(+정렬)
 const VAL_LABEL = "가치", VAL_TIP = "FutScout 계산: EA FC 능력치·나이·포지션·리그·최근 이적료로 매긴 값 (매달 새로 계산)";
-const VALS = { v: {} };
-function valOf(p) { return (p && p.fmId && VALS.v[String(p.fmId)]) || 0; }   // (p.value는 다른 뜻으로도 쓰여서 안 씀: 득점 순위의 골 수 등)
+const VALS = { v: {}, e: {} };
+function valOf(p) { return (p && ((p.fmId && VALS.v[String(p.fmId)]) || (p.ea && p.ea.id && VALS.e[String(p.ea.id)]))) || 0; }   // ESPN 번호(245팀) -> 없으면 EA 번호(그 밖)   // (p.value는 다른 뜻으로도 쓰여서 안 씀: 득점 순위의 골 수 등)
 function loadValues(tries = 0) {
   api("/api/values", {}, 25000).then(r => {
-    const had = Object.keys(VALS.v).length; VALS.v = r.v || {};
+    const had = Object.keys(VALS.v).length; VALS.v = r.v || {}; VALS.e = r.e || {};
     if (!Object.keys(VALS.v).length) { if (tries < 6) setTimeout(() => loadValues(tries + 1), 30000); return; }   // 못 받았으면 30초 뒤 다시
     if (!had) { if (S.view === "team" && S.team) renderTeam(); else if (S.view === "player" && S.player) renderPlayer(); else if (S.view === "match" && S.match) rerenderMatchKeep();
       if ($("#pmini") && modalCtx) { $("#pmini").innerHTML = miniHtml(modalCtx.p); posMini(); } }
@@ -978,15 +978,15 @@ async function showHome(force = false) {
   main.innerHTML = `<div class="narrow"><div class="box center"><div class="spin"></div>경기 일정을 불러오는 중...</div></div>`;
   const myDate = S.date;
   try {
-    const d = await api("/api/matches?date=" + myDate + (force ? "&t=" + Date.now() : ""));
+    const d = await api("/api/matches?date=" + myDate + lgQuery() + (force ? "&t=" + Date.now() : ""));
     if (myDate !== S.date || S.view !== "home") return;
     S.leagues = d.leagues || [];
-    if (d.allLeagues) S.allLeagues = d.allLeagues;
+    if (d.allLeagues) { S.allLeagues = d.allLeagues; lgDefaults(); }
     renderHome();
     if (S.leagues.some(l => l.matches.some(m => m.status === "LIVE")))
       S.timers.poll = setInterval(async () => {
         if (S.view !== "home" || document.hidden) return;
-        try { const d2 = await api("/api/matches?date=" + S.date); if (S.view === "home") { S.leagues = d2.leagues || []; renderHome(); } } catch (e) {}
+        try { const d2 = await api("/api/matches?date=" + S.date + lgQuery()); if (S.view === "home") { S.leagues = d2.leagues || []; renderHome(); } } catch (e) {}
       }, 60000);
   } catch (e) {
     main.innerHTML = `<div class="narrow"><div class="box center" style="color:#e11d48">경기 일정을 불러오지 못했습니다 (${esc(e.message)}).<br/><button class="btn y" data-act="refresh" style="margin-top:6px">다시 시도</button></div></div>`;
@@ -1000,6 +1000,23 @@ function stPill(m) {
   return "";   // 예정 경기는 표시 없음 (시간이 가운데에 나옴)
 }
 // 리그 필터: 숨긴 리그 id를 저장 ("other" = 목록에 없는 기타 A매치 대회)
+//  v3.0.21~ 경기 목록은 필터에서 켠 리그만 ESPN에 요청 (리그가 많아도 빠르게). 새로 추가된 리그(extra)는 처음엔 꺼 둠
+function lgList() { return S.allLeagues.length ? S.allLeagues : ((window.FS_DATA && FS_DATA.LEAGUES) || []).map(l => ({ id: l.id, name: l.name, country: l.country, extra: !!l.extra })); }
+function lgQuery(extraId) {
+  if (!lgList().length) return "";   // 리그 목록을 아직 모르면 전부
+  const ids = lgList().filter(l => !S.hiddenLg.has(l.id)).map(l => l.id);
+  if (extraId && !ids.includes(String(extraId))) ids.push(String(extraId));
+  return ids.length ? "&lg=" + ids.join(",") : "&lg=none";
+}
+function lgDefaults() {
+  let seen; try { seen = JSON.parse(localStorage.getItem("fs_lg_seen") || "null"); } catch (e) { seen = null; }
+  const ls = lgList(); if (!ls.length) return;
+  const set = new Set(seen || []); let ch = false;
+  for (const l of ls) if (!set.has(l.id)) { if (l.extra) { S.hiddenLg.add(l.id); ch = true; } set.add(l.id); }
+  localStorage.setItem("fs_lg_seen", JSON.stringify([...set]));
+  if (ch) localStorage.setItem("fs_hidden_leagues", JSON.stringify([...S.hiddenLg]));
+}
+lgDefaults();
 function lgVisible(id) {
   if (S.hiddenLg.has(id)) return false;
   if (S.allLeagues.length && !S.allLeagues.some(l => l.id === id) && S.hiddenLg.has("other")) return false;
@@ -1018,7 +1035,8 @@ function updateFilterDot() {
 const BIG5 = ["47", "87", "55", "54", "53"];
 function openLeagueFilter() {
   const known = S.allLeagues.length ? S.allLeagues : S.leagues.map(l => ({ id: l.id, name: l.name, country: l.country }));
-  const groups = [["주요 리그", known.filter(l => !["유럽", "A매치"].includes(l.country))],
+  const groups = [["주요 리그", known.filter(l => !["유럽", "A매치"].includes(l.country) && !l.extra)],
+    ["그 밖의 리그 (EA FC 27)", known.filter(l => l.extra)],
     ["유럽 대항전", known.filter(l => l.country === "유럽")],
     ["A매치", [...known.filter(l => l.country === "A매치"), { id: "other", name: "그 밖의 A매치 대회 (예선·대륙컵 등)", country: "A매치" }]]];
   const item = l => `<button class="lf ${S.hiddenLg.has(l.id) ? "" : "on"}" data-act="lftoggle" data-l="${l.id}">
@@ -1037,8 +1055,12 @@ function openLeagueFilter() {
     <div style="margin-top:14px;text-align:right"><button class="btn y" data-act="close">완료</button></div>
   </div>`);
 }
+let lfTimer = null;
 function lfChanged(full) {
   saveLgFilter(); if (S.view === "home") renderHome();
+  // 새로 켠 리그는 아직 안 받았으니 다시 받음 (이미 받은 리그는 엔진에 저장돼 있어 빠름)
+  clearTimeout(lfTimer); lfTimer = setTimeout(() => { if (S.view !== "home") return; const my = S.date;
+    api("/api/matches?date=" + my + lgQuery()).then(d => { if (S.view === "home" && S.date === my) { S.leagues = d.leagues || []; renderHome(); } }).catch(() => {}); }, 400);
   if (full) { const sc = ($("#ovl .mdl") || {}).scrollTop || 0; openLeagueFilter(); const m = $("#ovl .mdl"); if (m) m.scrollTop = sc; return; }
   document.querySelectorAll("#ovl .lf").forEach(b => b.classList.toggle("on", !S.hiddenLg.has(b.dataset.l)));
   const known = S.allLeagues.length ? S.allLeagues : S.leagues, cnt = $("#lfcnt");
@@ -1134,7 +1156,7 @@ async function showMatch(leagueId, matchId, silent = false) {
     S.match = null; S.matchKey = key; S.dtab = "lineup";
     $("#main").innerHTML = `<div class="box center" style="padding:120px 10px"><div class="spin"></div>라인업과 EA FC 27 능력치를 불러오는 중...<br/><span class="faint" style="font-size:11px">처음 보는 팀은 EA 스쿼드를 받느라 몇 초 걸릴 수 있어요 (이후엔 캐시)</span></div>`;
   }
-  if (!S.leagues.length) api("/api/matches?date=" + S.date).then(d => { S.leagues = d.leagues || []; if (S.match) renderSidebar(); }).catch(() => {});
+  if (!S.leagues.length) api("/api/matches?date=" + S.date + lgQuery(leagueId)).then(d => { S.leagues = d.leagues || []; if (S.match) renderSidebar(); }).catch(() => {});
   try {
     // 1단계: 캐시에 있는 EA 정보만으로 라인업 즉시 표시 -> 2단계: 나머지 EA 능력치 채우기
     const d = await api(`/api/match?id=${matchId}&league=${leagueId}&fast=1`, {}, 60000);
