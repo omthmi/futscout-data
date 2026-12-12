@@ -127,7 +127,7 @@ def parse_page(html, page_club=""):
             return None
         ip, ifee = col("player", "name"), col("fee", "price", "cost")
         ifr, ito, idt = col("moving from", "from", "previous", "former"), col("moving to", "to", "new club", "destination"), col("date")
-        if ip is None or ifee is None or (ifr is None and ito is None):
+        if ip is None or (ifr is None and ito is None):   # 이적료 칸이 없는 표(스페인·독일식)도 이동 기록으로 읽음
             continue
         cap = (el.find("caption").get_text(" ", strip=True).lower() if el.find("caption") else "")
         for r in df.itertuples(index=False):
@@ -291,6 +291,94 @@ def days_between(a, b):
     return abs((datetime.date.fromisoformat(a[:10]) - datetime.date.fromisoformat(b[:10])).days)
 
 
+MONTHS = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])}
+
+
+def wiki_date(txt, ws, we):
+    t = norm(txt)
+    m = re.search(r"(\d{1,2}) ([a-z]+)(?: (\d{4}))?", t)
+    if m and m.group(2) in MONTHS:
+        y = int(m.group(3)) if m.group(3) else (ws.year if MONTHS[m.group(2)] >= ws.month else we.year)
+        try:
+            return str(datetime.date(y, MONTHS[m.group(2)], int(m.group(1))))
+        except ValueError:
+            pass
+    return str(ws + (we - ws) / 2)
+
+
+def wiki_kind(fee_txt):
+    t = norm(fee_txt)
+    f = parse_fee(fee_txt)
+    if "loan" in t and ("end" in t or "return" in t or "recall" in t):
+        return "ret", None
+    if "loan" in t:
+        return "loan", None
+    if f:
+        return "fee", f
+    if "free" in t or "released" in t or "contract terminated" in t:
+        return "free", None
+    if "undisclosed" in t or "swap" in t or "exchange" in t:
+        return "tr", None
+    return "na", None
+
+
+def merge_wiki_moves(T, pages, since):
+    """ESPN이 비어 있는 2025년 10월 이후: 위키백과 이적 목록의 이동을 우리 선수(245팀 EA 표, ESPN 번호)에 붙임
+    선수 이름 + (보낸 팀 또는 받은 팀이 그 선수 팀과 같음)이 맞고, 후보가 하나일 때만"""
+    ea = json.load(open("ea_index.json"))["players"]
+    clubs = T.setdefault("clubs", {})
+    exact = {}
+    for k, n in clubs.items():
+        exact.setdefault(" ".join(sorted(toks(n))), k)
+    def key(name):
+        k = exact.get(" ".join(sorted(toks(name))))
+        if k:
+            return int(k) if str(k).isdigit() else k
+        kk = "w:" + name.strip()
+        clubs[kk] = name.strip()
+        return kk
+    by_last = {}
+    for e, p in ea.items():
+        nm = p.get("common") or f"{p.get('first', '')} {p.get('last', '')}".strip()
+        last = norm(nm).split(" ")[-1] if norm(nm) else ""
+        if last:
+            by_last.setdefault(last, []).append((e, nm, p.get("team", "")))
+    added = 0
+    for tail, (ws, we, wrows) in pages.items():
+        if we < since:
+            continue
+        for r in wrows:
+            date_txt, player, fr, to, fee_txt = r[0], r[1], r[2], r[3], r[4]
+            pn = norm(re.sub(r"\(.*?\)", "", player))
+            if not pn or not (fr or to):
+                continue
+            cands = [c for c in by_last.get(pn.split(" ")[-1], []) if max(name_match(c[1], player), name_match(player, c[1])) >= 2
+                     and (club_sim(c[2], fr) or club_sim(c[2], to))]
+            if len(cands) != 1:
+                continue
+            eid = cands[0][0]
+            date = wiki_date(date_txt, ws, we)
+            if date < str(since):
+                continue
+            kind, fee = wiki_kind(fee_txt)
+            rows = T["p"].setdefault(eid, [])
+            dup = None
+            for x in rows:
+                if x[0] and days_between(x[0], date) <= 40 and (club_sim(fr, clubs.get(str(x[3]), "")) or club_sim(to, clubs.get(str(x[4]), ""))):
+                    dup = x
+                    break
+            if dup:
+                if dup[1] in ("tr", "na") and kind != "na":
+                    dup[1] = kind
+                    if fee and not dup[2]:
+                        dup[2] = fee
+                continue
+            rows.append([date, kind, fee, key(fr), key(to)])
+            rows.sort(key=lambda x: x[0], reverse=True)
+            added += 1
+    return added
+
+
 def main():
     T = json.load(open("transfers.json"))
     st = json.load(open("state/tr_state.json")) if os.path.exists("state/tr_state.json") else {}
@@ -321,12 +409,12 @@ def main():
             fn = f"{CACHE}/{norm(title).replace(' ', '_')}.json"
             cached = json.load(open(fn)) if os.path.exists(fn) else None
             settled = cached and cached.get("fetched", "") >= str(we + datetime.timedelta(days=45))
-            stale = not cached or (not settled and cached.get("fetched", "") < str(today - datetime.timedelta(days=7)))
+            stale = not cached or (cached.get("v") != 2 and ws >= datetime.date(2025, 5, 1)) or (not settled and cached.get("fetched", "") < str(today - datetime.timedelta(days=7)))
             if stale:
                 try:
                     html = fetch(title)
                     rows = parse_page(html) if html else []
-                    cached = {"title": title, "fetched": str(today), "exists": bool(html), "rows": rows}
+                    cached = {"v": 2, "title": title, "fetched": str(today), "exists": bool(html), "rows": rows}
                     json.dump(cached, open(fn, "w"), ensure_ascii=False)
                     fetched += 1
                     time.sleep(1)
@@ -340,6 +428,8 @@ def main():
         pages[tail] = (ws, we, wrows)
         print(f"{tail}: 위키 이적 {len(wrows)}줄")
 
+    wiki_added = merge_wiki_moves(T, pages, datetime.date(2025, 10, 1))
+    print(f"위키 이적 목록에서 더한 이동(2025년 10월 이후): {wiki_added}")
     def by_window(m):
         d = datetime.date.fromisoformat(m[0][:10])
         for tail, (ws, we, wrows) in pages.items():
@@ -379,7 +469,7 @@ def main():
         return out
     filled2 = fill(T, names, clubs, by_season)
     left = sum(1 for mv in T["p"].values() for m in mv if m[1] in ("tr", "na") and m[0] >= str(FIRST_YEAR))
-    print(f"WIKI_SUMMARY espnAdded {es_added} tmFilled {tm_filled} tmAdded {tm_added} listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
+    print(f"WIKI_SUMMARY espnAdded {es_added} wikiMoves {wiki_added} tmFilled {tm_filled} tmAdded {tm_added} listPages {fetched} missingPages {missing} filledFromLists {filled} seasonPages {len(season_cache)} filledFromSeasons {filled2} stillMissing(since {FIRST_YEAR}) {left}")
     json.dump(T, open("transfers.json", "w"), ensure_ascii=False, separators=(",", ":"))
 
 
