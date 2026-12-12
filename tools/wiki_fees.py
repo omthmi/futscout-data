@@ -220,7 +220,7 @@ def merge_espn(T):
                 continue
             seen.add((aid, date, fr, to))
             kind = ESPN_KIND.get(typ, "na")
-            fee = parse_fee(disp) if kind == "fee" else None
+            fee = (parse_fee(disp) or (int(amt) if amt and amt >= 10000 else None)) if kind == "fee" else None   # ESPN은 통화 없이 숫자만 -> 대략 유로로 봄 (Transfermarkt가 있으면 그 값으로 바뀜)
             if kind == "fee" and not fee:
                 kind = "tr"
             fk, tk = ("e" + fr) if fr else "", ("e" + to) if to else ""
