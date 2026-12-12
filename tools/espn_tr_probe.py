@@ -1,42 +1,22 @@
-"""(확인용) ESPN 이적 자료를 받을 수 있는 주소 찾기"""
-import json, re, urllib.request
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
-def get(u):
-    try:
-        r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=40)
-        return r.status, r.read().decode("utf-8", "replace")
-    except Exception as e:
-        return getattr(e, "code", "ERR"), str(e)
-base = "https://site.api.espn.com/apis/site/v2/sports/soccer/"
-cands = [base + x for x in [
-  "eng.1/transactions?season=2025", "eng.1/transactions?season=2024", "eng.1/transactions?season=2023",
-  "esp.1/transactions?season=2025", "ger.1/transactions?season=2025", "usa.1/transactions?season=2026", "usa.1/transactions?season=2025",
-  "all/transactions?season=2025", "eng.1/transactions?season=2025&limit=200",
-  "eng.1/transactions?dates=20250601-20250901", "eng.1/teams/364/transactions",
-]] + ["https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/seasons/2025/transactions?limit=100",
-      "https://sports.core.api.espn.com/v2/sports/soccer/leagues/usa.1/seasons/2025/transactions?limit=100"]
-for u in cands:
-    s, b = get(u)
-    print(f"--- {s} {u}\n    {b[:200].replace(chr(10),' ')}")
-    try:
-        j = json.loads(b); L = j.get("transactions") or j.get("items") or []
-        if L: print("    FIRST:", json.dumps(L[0])[:900])
-    except Exception: pass
-# 웹 페이지 안에 데이터가 박혀 있는지
-for u in ["https://www.espn.com/soccer/transfers/_/league/eng.1/season/2026", "https://www.espn.com/soccer/transfers/_/league/esp.1"]:
-    s, b = get(u)
-    print(f"=== PAGE {s} {u} len {len(b)}")
-    m = re.search(r"window\['__espnfitt__'\]\s*=\s*(\{.*?\});</script>", b, re.S)
-    if m:
+"""(확인용) ESPN 이적 자료(transactions): 해마다 몇 건, 종류·이적료가 얼마나 차 있는지"""
+import json, collections, urllib.request
+UA = {"User-Agent": "FutScoutData/1.0"}
+def j(u):
+    return json.load(urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=60))
+C = "https://sports.core.api.espn.com/v2/sports/soccer/leagues/{lg}/seasons/{y}/transactions?limit=1000&page={p}"
+for lg in ["eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "all"]:
+    for y in [2026, 2025, 2024, 2020, 2015]:
         try:
-            j = json.loads(m.group(1))
-            txt = json.dumps(j)
-            i = txt.find("transfers")
-            print("   fitt keys:", list(j.get("page", {}).get("content", {}).keys())[:20])
-            for k in ("transfers", "fee", "Fee"):
-                i = txt.find(f'"{k}"')
-                if i >= 0: print(f"   [{k}] ...{txt[max(0,i-300):i+700]}")
+            d = j(C.format(lg=lg, y=y, p=1))
+            items = d.get("items", [])
+            pc = d.get("pageCount", 1)
+            for p in range(2, min(pc, 5) + 1):
+                items += j(C.format(lg=lg, y=y, p=p)).get("items", [])
+            t = collections.Counter(x.get("type") for x in items)
+            fee = sum(1 for x in items if (x.get("amount") or 0) > 0)
+            months = collections.Counter(x.get("date", "")[:7] for x in items)
+            print(f"{lg} {y}: count {d.get('count')} pages {pc} got {len(items)} types {dict(t.most_common(6))} withFee {fee} months {sorted(months.items())[-4:]}")
+            ex = [x for x in items if (x.get("amount") or 0) > 0][:2]
+            for x in ex: print("    ex:", x.get("date"), x.get("type"), x.get("amount"), x.get("displayAmount"), x["athlete"]["$ref"].split("/athletes/")[1][:12])
         except Exception as e:
-            print("   fitt parse fail", e)
-    for api in sorted(set(re.findall(r"https?://[a-z.]*espn\.com/apis/[^\"'\s<>]+", b)))[:30]:
-        print("   api:", api)
+            print(f"{lg} {y}: 실패 {e}")
