@@ -1,0 +1,8 @@
+name: (확인용) 위키 표 모양
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/wiki_probe.py
