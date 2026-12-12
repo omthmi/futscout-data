@@ -7,20 +7,21 @@ def get(u):
         return r.status, r.read().decode("utf-8", "replace")
     except Exception as e:
         return getattr(e, "code", "ERR"), str(e)
-cands = [
-  "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/transactions",
-  "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/transactions?season=2026",
-  "https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/transactions?season=2026",
-  "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/transfers",
-  "https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/transfers?season=2026",
-  "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/transactions",
-  "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/seasons/2026/transactions",
-  "https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/transfers",
-  "https://site.web.api.espn.com/apis/common/v3/sports/soccer/eng.1/transfers?season=2026",
-]
+base = "https://site.api.espn.com/apis/site/v2/sports/soccer/"
+cands = [base + x for x in [
+  "eng.1/transactions?season=2025", "eng.1/transactions?season=2024", "eng.1/transactions?season=2023",
+  "esp.1/transactions?season=2025", "ger.1/transactions?season=2025", "usa.1/transactions?season=2026", "usa.1/transactions?season=2025",
+  "all/transactions?season=2025", "eng.1/transactions?season=2025&limit=200",
+  "eng.1/transactions?dates=20250601-20250901", "eng.1/teams/364/transactions",
+]] + ["https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/seasons/2025/transactions?limit=100",
+      "https://sports.core.api.espn.com/v2/sports/soccer/leagues/usa.1/seasons/2025/transactions?limit=100"]
 for u in cands:
     s, b = get(u)
-    print(f"--- {s} {u}\n    {b[:300].replace(chr(10),' ')}")
+    print(f"--- {s} {u}\n    {b[:200].replace(chr(10),' ')}")
+    try:
+        j = json.loads(b); L = j.get("transactions") or j.get("items") or []
+        if L: print("    FIRST:", json.dumps(L[0])[:900])
+    except Exception: pass
 # 웹 페이지 안에 데이터가 박혀 있는지
 for u in ["https://www.espn.com/soccer/transfers/_/league/eng.1/season/2026", "https://www.espn.com/soccer/transfers/_/league/esp.1"]:
     s, b = get(u)
