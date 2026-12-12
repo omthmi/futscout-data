@@ -9,7 +9,9 @@ const fs = require("fs"), crypto = require("crypto");
 const KEY = process.env.APIFOOTBALL_KEY || "";
 const BASE = "https://v3.football.api-sports.io/";
 const STATE_F = "state/af_state.json", OUT = "tmp_af";
-const REFRESH_DAYS = 30, KEEP = 3;   // 남겨 둘 여유 호출 수
+const REFRESH_DAYS = 30;
+// 정지 예방(2026-12-12 첫 계정 정지 뒤): 하루 한도를 꽉 채우지 않고 60%만, 한 번에 25번까지, 부르는 간격 9~15초 들쭉날쭉
+const DAY_CAP = +(process.env.AF_DAY_CAP || 60), RUN_CAP = 25;
 const W = global.window = global;
 global.localStorage = { _: {}, getItem(k) { return this._[k] ?? null; }, setItem(k, v) { this._[k] = String(v); } };
 eval(fs.readFileSync("engine/engine_data.js", "utf8").replace("window.FS_DATA", "W.FS_DATA"));
@@ -31,7 +33,7 @@ let calls = 0, budget = 0;
 async function af(path) {
   if (calls >= budget) throw new Error("BUDGET");
   calls++;
-  await sleep(6500);   // 1분 10번 제한
+  await sleep(9000 + Math.random() * 6000);   // 1분 10번 제한보다 훨씬 느리게
   const r = await fetch(BASE + path, { headers: { "x-apisports-key": KEY } });
   const j = await r.json();
   const errs = j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length);
@@ -97,8 +99,9 @@ function matchPlayer(p, list) {
   // 오늘 남은 횟수 (status 호출은 횟수에 안 들어감)
   const sj = await (await fetch(BASE + "status", { headers: { "x-apisports-key": KEY } })).json();
   const rq = ((sj.response || {}).requests) || {};
-  if (sj.errors && Object.keys(sj.errors).length) { console.log("키 오류:", JSON.stringify(sj.errors)); process.exit(1); }
-  budget = Math.max(0, (rq.limit_day || 100) - (rq.current || 0) - KEEP);
+  // 키 오류(정지 등)는 실패로 끝내지 않고 이 단계만 건너뜀 -> 위키 단계는 계속, 실패 메일도 안 옴
+  if (sj.errors && Object.keys(sj.errors).length) { console.log("::warning::API-Football 키 오류 — 이번엔 건너뜀:", JSON.stringify(sj.errors)); process.exit(0); }
+  budget = Math.max(0, Math.min(RUN_CAP, DAY_CAP - (rq.current || 0)));
   if (process.env.AF_MAX) budget = Math.min(budget, +process.env.AF_MAX);
   console.log(`plan ${(((sj.response || {}).subscription) || {}).plan} used ${rq.current}/${rq.limit_day} -> 이번에 쓸 수 있는 횟수 ${budget}`);
   fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync("state", { recursive: true }); fs.mkdirSync("pphoto", { recursive: true }); fs.mkdirSync("cphoto", { recursive: true });

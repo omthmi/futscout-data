@@ -11,7 +11,7 @@ const fs = require("fs");
 const KEY = process.env.APIFOOTBALL_KEY || "";
 const BASE = "https://v3.football.api-sports.io/";
 const AF_STATE = "state/af_state.json", TR_STATE = "state/tr_state.json", TR_DIR = "state/tr";
-const RUN_MAX = +(process.env.TR_MAX || 97), DAY_MAX = 97, KEEP = 3;   // 이적 기록이 먼저: 남은 한도를 다 씀 (사진 수집은 그 뒤 남는 만큼)
+const RUN_MAX = +(process.env.TR_MAX || 25), DAY_CAP = +(process.env.AF_DAY_CAP || 60);   // 이적 기록이 먼저 (사진은 남는 만큼). 정지 예방: 하루 60번·한 번에 25번까지
 const W = global.window = global;
 global.localStorage = { _: {}, getItem(k) { return this._[k] ?? null; }, setItem(k, v) { this._[k] = String(v); } };
 eval(fs.readFileSync("engine/engine_data.js", "utf8").replace("window.FS_DATA", "W.FS_DATA"));
@@ -106,10 +106,10 @@ function nameMatch(afName, espnName) {
   if (KEY && due.length) {
     const sj = await (await fetch(BASE + "status", { headers: { "x-apisports-key": KEY } })).json();
     const rq = ((sj.response || {}).requests) || {};
-    if (sj.errors && Object.keys(sj.errors).length) { console.log("키 오류:", JSON.stringify(sj.errors)); }
+    if (sj.errors && Object.keys(sj.errors).length) { console.log("::warning::API-Football 키 오류 — 이번엔 건너뜀:", JSON.stringify(sj.errors)); }
     else {
       for (const d of Object.keys(st.day)) if (d !== today) delete st.day[d];
-      budget = Math.max(0, Math.min(RUN_MAX, DAY_MAX - (st.day[today] || 0), (rq.limit_day || 100) - (rq.current || 0) - KEEP));
+      budget = Math.max(0, Math.min(RUN_MAX, DAY_CAP - (rq.current || 0)));
       console.log(`API-Football 오늘 ${rq.current}/${rq.limit_day}, 이적에 쓴 것 ${st.day[today] || 0} -> 이번에 ${budget}`);
     }
   } else if (!KEY) console.log("APIFOOTBALL_KEY 가 없어서 새로 받지 않고 transfers.json 만 다시 만듦");
@@ -129,7 +129,7 @@ function nameMatch(afName, espnName) {
       } catch (e) { console.log(`  ${T.name}: 영입/방출 목록 실패 (${e.message})`); }
 
       calls++; st.day[today] = (st.day[today] || 0) + 1;
-      await sleep(6500);
+      await sleep(9000 + Math.random() * 6000);
       const r = await fetch(BASE + `transfers?team=${af}`, { headers: { "x-apisports-key": KEY } });
       const j = await r.json();
       const errs = j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length);
