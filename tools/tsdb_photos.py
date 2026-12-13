@@ -3,7 +3,7 @@
 - 대상: ea_index.json 의 none(EA에 없는 선수) 중 pphoto/<ESPN 번호>.webp 가 아직 없는 선수
 - ESPN에서 이름·태어난 해 -> TheSportsDB 선수 검색(이름) -> 축구 선수이고 태어난 해가 1년 안이며 이름이 맞는 사람이 하나일 때만
 - 사진: 배경 없는 컷아웃(strCutout) 우선, 없으면 일반 사진(strThumb) -> tmp_af/<번호>.png -> tools/af_photos_webp.py 가 webp로
-- 못 찾은 선수는 30일 뒤 다시. 한 번에 최대 TSDB_MAX명, 부를 때마다 2.5초 쉼 (무료 키를 조심해서)
+- 못 찾은 선수는 30일 뒤 다시. 한 번에 최대 TSDB_MAX명, 부를 때마다 4초 쉼(너무 많다고 하면 1분 쉼) (무료 키를 조심해서)
 실행: python tools/tsdb_photos.py   (GitHub Actions: af_photos.yml 안에서, 위키 사진 단계보다 먼저)
 """
 import json, os, sys, time, urllib.parse, urllib.request, unicodedata, re
@@ -25,7 +25,7 @@ def get(url, binary=False):
                 return b if binary else json.loads(b.decode("utf-8") or "null")
         except Exception as e:  # noqa: BLE001
             last = e
-            time.sleep(5 * (a + 1))
+            time.sleep(65 if "429" in str(e) else 5 * (a + 1))   # 너무 많이 부름 -> 1분 넘게 쉼
     raise last
 
 
@@ -85,7 +85,7 @@ def main():
         try:
             name, year = espn_person(pid)
             p = find(name, year) if name else None
-            time.sleep(2.5)
+            time.sleep(4)
             url = p and (p.get("strCutout") or p.get("strThumb"))
             if url:
                 b = get(url, binary=True)
@@ -100,7 +100,8 @@ def main():
                 res = "none"
         except Exception as e:  # noqa: BLE001
             err += 1
-            res = f"error {str(e)[:60]}"
+            st[pid] = {"t": 0, "name": name, "res": f"error {str(e)[:60]}"}   # 오류는 다음 실행 때 다시
+            continue
         st[pid] = {"t": now, "name": name, "res": res}
     json.dump(st, open(STATE, "w"), ensure_ascii=False, separators=(",", ":"))
     print(f"TSDB_SUMMARY got {got} none {miss} errors {err}")

@@ -77,6 +77,8 @@ jobs:
           pip install -q pillow "rembg[cpu]" "opencv-python-headless<5"
           [ -f state/face_yunet.onnx ] || curl -sL -o state/face_yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
           python tools/wiki_cutout.py --montage state/wiki_montage.png
+      - name: 감독 경력·사진 — Wikidata + 위키미디어 (API-Football 대신)
+        run: python tools/wd_coaches.py
       - name: API-Football 사진 배경 지우고 webp로 + 목록
         run: python tools/af_photos_webp.py
       - name: 바뀌었으면 커밋
