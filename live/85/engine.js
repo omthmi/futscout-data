@@ -1559,9 +1559,9 @@
     const same = c && (lastTok(c.name) === lastTok(a.last || a.name) || norm(c.name).includes(lastTok(a.last || a.name)) || norm(aName).includes(lastTok(c.name)));
     if (c && !same) return Object.assign({}, c, { teamId: String(teamId) });
     const extra = { teamId: String(teamId), afImg: a.photo ? DATA_BASE + a.photo : "", af: { name: aName, nationality: a.nationality, birth: a.birth, birthPlace: a.birthPlace,
-                    birthCountry: a.birthCountry, age: a.age, height: a.height, career: a.career || [] } };
+                    birthCountry: a.birthCountry, age: a.age, height: a.height, career: a.career || [], src: a.src === "wikidata" ? "Wikidata" : "API-Football" } };
     if (c) return Object.assign({}, c, extra);
-    return Object.assign({ name: aName, img: "", nation: a.nationality || "", age: a.age || null, src: "API-Football" }, extra);
+    return Object.assign({ name: aName, img: "", nation: a.nationality || "", age: a.age || null, src: a.src === "wikidata" ? "Wikidata" : "API-Football" }, extra);
   }
   async function coachOf(teamId, name) {
     const snap = SNAP[String(teamId)] || {};
