@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<base href="https://appassets.androidplatform.net/assets/www/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#ffffff" />
 <title>FutScout · EA FC 27 라인업</title>
-<link rel="icon" href="/app_icon.ico" />
+<link rel="icon" href="app_icon.ico" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet" />
 <style>
@@ -659,6 +660,9 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
+<script>window.FS_UI = {"build": 84, "version": "3.0.28", "live": true, "platform": "android"};</script>
+<script src="/live/engine_data.js"></script>
+<script src="/live/engine.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -2186,13 +2190,14 @@ function coachCareerHtml(d) {
   const c = d.coach, af = c.af;
   if (!af || !(af.career || []).length) return `<div class="box center">경력 정보가 아직 없어요.<div class="faint" style="font-size:12px;margin-top:4px">감독이 최근 바뀌었거나 아직 자료를 모으는 중이에요.</div></div>`;
   const rows = af.career.slice().sort((x, y) => (y.start || "").localeCompare(x.start || "")).map(k => {
-    const es = k.af != null ? (d.teams || {})[String(k.af)] : "";
-    return `<div class="cr t" ${es ? `data-act="team" data-t="${esc(es)}" style="cursor:pointer"` : ""}><img src="https://media.api-sports.io/football/teams/${esc(k.af)}.png" onerror="this.style.visibility='hidden'"/>
+    const es = k.es || (k.af != null ? (d.teams || {})[String(k.af)] : "");   // Wikidata 경력은 ESPN 팀 번호(es)를 바로 가짐
+    const logo = k.af != null ? `https://media.api-sports.io/football/teams/${esc(k.af)}.png` : es ? `https://a.espncdn.com/i/teamlogos/soccer/500/${esc(es)}.png` : "";
+    return `<div class="cr t" ${es ? `data-act="team" data-t="${esc(es)}" style="cursor:pointer"` : ""}><img src="${logo}" onerror="this.style.visibility='hidden'"/>
       <div style="min-width:0"><div class="trunc" style="font-weight:700">${esc(k.team)}</div><div class="faint" style="font-size:12px">${esc(ymKo(k.start))}${k.end ? " – " + esc(ymKo(k.end)) : " – 지금"}</div></div>
       <span class="c" style="grid-column:span 2;text-align:right;white-space:nowrap">${esc(spanKo(k.start, k.end))}</span></div>`;
   }).join("");
   return `<div class="box pad"><div class="cr t h"><span></span><span class="h3" style="color:var(--text);font-size:14px">감독 경력</span><span class="c" style="grid-column:span 2;text-align:right">기간</span></div>${rows}
-    <div class="faint" style="font-size:11px;margin-top:8px">API-Football 기준</div></div>`;
+    <div class="faint" style="font-size:11px;margin-top:8px">${esc(af.src || "API-Football")} 기준</div></div>`;
 }
 const PTABS = [["profile", "프로필"], ["matches", "경기"], ["career", "경력"]];
 async function showPlayer(id, tab) {
@@ -2239,7 +2244,6 @@ function playerProfileHtml(d) {
   out.push(`<div class="box pad" style="margin-bottom:12px"><div class="ib">${cells.map(([v, l, raw]) => `<div><b>${raw ? v : v}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="faint" style="font-size:12px;text-align:center;margin-top:12px">${d.player.posLong ? `포지션 ${esc(d.player.pos)} (${esc(d.player.posLong)})` : ""}</div>
     ${d.player.injury ? `<div style="text-align:center;color:#e11d48;font-weight:700;font-size:12.5px;margin-top:6px">🩹 ${esc(d.player.injury)}</div>` : ""}
-    ${i.lastFee ? `<div class="lastfee" data-act="cseg" data-t="moves" data-tab="career" style="cursor:pointer"><span>최근 이적료</span><b>${esc(i.lastFee.fee ? feeStr(i.lastFee.fee) : i.lastFee.label)}</b><span>· ${esc(i.lastFee.date.slice(0, 4))} ${esc(i.lastFee.from || "")}${i.lastFee.from && i.lastFee.to ? " → " : ""}${esc(i.lastFee.to || "")}</span></div>` : ""}
     ${d.season ? `<div style="border-top:1px solid #f3f4f6;margin-top:14px;padding-top:12px">
       <div class="row gap8" style="justify-content:center;font-weight:800"><img src="https://images.fotmob.com/image_resources/logo/leaguelogo/${esc(d.season.leagueId)}.png" style="width:22px;height:22px" onerror="this.remove()"/>${esc(lgName(d.season.leagueId, d.season.leagueName))} ${esc(d.season.season)}</div>
       <div class="ss">${d.season.stats.filter(x => ["matches_uppercase", "goals", "assists", "rating", "clean_sheet_title", "goals_conceded", "started", "minutes_played"].includes(x.key)).slice(0, 8).map(x =>

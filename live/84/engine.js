@@ -1498,6 +1498,9 @@
   // AF 팀 -> 화면용 팀 (우리 앱에 있는 팀이면 ESPN 번호·로고로 -> 누르면 팀 페이지)
   function trClub(afId, T, R) {
     if (!afId) return { id: "", name: "", logo: "" };
+    const k = String(afId);
+    if (k[0] === "e") return { id: k.slice(1), name: (T.clubs || {})[k] || "", logo: ES_TEAM_IMG(k.slice(1)), af: "" };   // ESPN 이적 기록(팀 = ESPN 번호)
+    if (!/^\d+$/.test(k)) return { id: "", name: (T.clubs || {})[k] || "", logo: "", af: "" };                     // Transfermarkt("t…")·위키("w:…")만 아는 팀
     const es = (R.teams || {})[afId];
     return { id: es ? String(es) : "", name: (T.clubs || {})[afId] || "", logo: es ? ES_TEAM_IMG(es) : `https://media.api-sports.io/football/teams/${afId}.png`, af: String(afId) };
   }
@@ -1511,8 +1514,8 @@
     if (!tr || !(tr.in || []).length && !(tr.out || []).length) return tr;
     try {
       const [T, R] = await Promise.all([transfersData(3000), remoteData(3000)]);
-      const myAf = Object.keys(R.teams || {}).filter(k => String(R.teams[k]) === String(teamId));
-      if (!myAf.length || !T.p) return tr;
+      const myAf = Object.keys(R.teams || {}).filter(k => String(R.teams[k]) === String(teamId)).concat(["e" + teamId]);   // API-Football 팀 번호 + ESPN 팀 키
+      if (!T.p) return tr;
       const fill = (x, dir) => {
         const rows = (T.p[String(x.fmId)] || []).filter(r => myAf.includes(String(dir === "in" ? r[4] : r[3])) && r[1] !== "ret");
         const r = rows[0];
@@ -1556,9 +1559,9 @@
     const same = c && (lastTok(c.name) === lastTok(a.last || a.name) || norm(c.name).includes(lastTok(a.last || a.name)) || norm(aName).includes(lastTok(c.name)));
     if (c && !same) return Object.assign({}, c, { teamId: String(teamId) });
     const extra = { teamId: String(teamId), afImg: a.photo ? DATA_BASE + a.photo : "", af: { name: aName, nationality: a.nationality, birth: a.birth, birthPlace: a.birthPlace,
-                    birthCountry: a.birthCountry, age: a.age, height: a.height, career: a.career || [] } };
+                    birthCountry: a.birthCountry, age: a.age, height: a.height, career: a.career || [], src: a.src === "wikidata" ? "Wikidata" : "API-Football" } };
     if (c) return Object.assign({}, c, extra);
-    return Object.assign({ name: aName, img: "", nation: a.nationality || "", age: a.age || null, src: "API-Football" }, extra);
+    return Object.assign({ name: aName, img: "", nation: a.nationality || "", age: a.age || null, src: a.src === "wikidata" ? "Wikidata" : "API-Football" }, extra);
   }
   async function coachOf(teamId, name) {
     const snap = SNAP[String(teamId)] || {};
