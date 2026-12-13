@@ -1,4 +1,4 @@
-name: 선수 사진 + 감독 정보 모으기 (API-Football)
+name: 선수 사진 + 감독 정보 모으기 (TheSportsDB·위키, API-Football은 키가 살아 있을 때만)
 # EA에 없는 선수 사진(pphoto/), 감독 사진(cphoto/)과 경력(coaches.json)을 API-Football에서 받아 이 저장소에 올린다.
 # 선수 이적 기록(transfers.json)도 같이: 팀마다 1번씩, 처음 한 번 + 이적시장이 끝난 뒤 (tools/af_transfers.js)
 # FutScout 앱이 여기서 바로 받아 쓴다 (APK를 다시 깔 필요 없음).
@@ -16,6 +16,10 @@ on:
         description: "이적 기록에 쓸 최대 호출 수 (기본 25, 하루 합계 60까지)"
         required: false
         default: ""
+      tsdb:
+        description: "TheSportsDB에서 찾을 최대 선수 수"
+        required: false
+        default: "300"
       wiki:
         description: "위키 사진으로 만들 최대 선수 수"
         required: false
@@ -59,7 +63,14 @@ jobs:
           APIFOOTBALL_KEY: ${{ secrets.APIFOOTBALL_KEY }}
           AF_MAX: ${{ github.event.inputs.max }}
         run: node tools/af_collect.js
-      - name: 위키 사진 -> EA 카드처럼 (API-Football에도 없는 선수)
+      - name: EA에 없는 선수 사진 — TheSportsDB (API-Football 대신, 무료 공개 키)
+        env:
+          TSDB_MAX: ${{ github.event.inputs.tsdb || '300' }}
+        run: |
+          pip install -q pillow "rembg[cpu]"
+          python tools/tsdb_photos.py
+          python tools/af_photos_webp.py
+      - name: 위키 사진 -> EA 카드처럼 (TheSportsDB에도 없는 선수)
         env:
           WIKI_MAX: ${{ github.event.inputs.wiki || '250' }}
         run: |
