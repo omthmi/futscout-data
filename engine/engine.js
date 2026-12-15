@@ -646,6 +646,63 @@
       homeScore: typeof sc(h) === "object" ? (sc(h).displayValue ?? "") : sc(h), awayScore: typeof sc(a) === "object" ? (sc(a).displayValue ?? "") : sc(a),
       status: code, liveTime: txt, round: "" };
   }
+  // ---- 경기 일정 저장 (v3.0.31~): 날짜·리그별 경기 목록을 기기에 저장해 두고 앱을 켜면 바로 보여줌 ----
+  //  sched_v1 = {"YYYY-MM-DD": {리그id: {t, n, c, f, m:[경기...]}}}  (오늘 기준 -3일 ~ +12일만 보관)
+  //  sched_meta = {리그id: 마지막 미리 받기 시각}
+  let SCHED = null, schedTimer = null;
+  const schedLoad = () => SCHED || (SCHED = Store.get("sched_v1", {}) || {});
+  const isoAdd = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const lgById = id => D.LEAGUES.find(l => String(l.id) === String(id)) || null;
+  function schedSave() {
+    clearTimeout(schedTimer);
+    schedTimer = setTimeout(() => {
+      const t = ptDateOf(new Date().toISOString()), lo = isoAdd(t, -3), hi = isoAdd(t, 12), S = schedLoad();
+      for (const d of Object.keys(S)) if (d < lo || d > hi) delete S[d];
+      Store.set("sched_v1", S);
+    }, 700);
+  }
+  function schedPut(date, lgId, g, t) {
+    const S = schedLoad(), day = S[date] || (S[date] = {});
+    const info = lgById(lgId) || {};
+    day[lgId] = { t, n: info.name || (g && g.name) || "", c: info.country || "", f: (g && g.flag) || (day[lgId] || {}).f || "", m: g ? g.matches : [] };
+  }
+  function groupsOut(list) {   // [{info, flag, matches}] -> 화면용 (리그 순서대로)
+    return list.sort((x, y) => ((x.info.order ?? 100) - (y.info.order ?? 100)) || String(x.info.name).localeCompare(String(y.info.name)))
+      .map(g => ({ id: g.info.id, name: g.info.name, country: g.info.country, flag: g.flag || "", matches: g.matches }));
+  }
+  // 저장해 둔 목록 (없으면 null). 켠 리그 중 하나라도 저장돼 있으면 보여줌
+  function cachedMatches(isoDate, lgIds) {
+    const day = schedLoad()[isoDate];
+    if (!day) return null;
+    const want = (lgIds && lgIds.length ? lgIds.map(String) : D.LEAGUES.filter(l => l.espn).map(l => String(l.id)));
+    let have = 0, t = Infinity;
+    const list = [];
+    for (const id of want) {
+      const e = day[id];
+      if (!e) continue;
+      have++; t = Math.min(t, e.t || 0);
+      if (!e.m || !e.m.length) continue;
+      const info = lgById(id) || { id, name: e.n, country: e.c };
+      list.push({ info, flag: e.f || "", matches: e.m });
+    }
+    if (!have) return null;
+    return { leagues: groupsOut(list), savedAt: t, complete: have === want.length };
+  }
+  function eventsToGroups(evs, onlyDate) {   // ESPN 경기들 -> {날짜: {리그id: {info, flag, matches:{}}}}
+    const out = {};
+    for (const [slug, e] of evs) {
+      if (!e.date) continue;
+      const d = ptDateOf(e.date);
+      if (onlyDate && d !== onlyDate) continue;
+      const info = leagueOfSlug(slug);
+      const day = out[d] || (out[d] = {});
+      const g = day[info.id] || (day[info.id] = { info, flag: LEAGUE_LOGO[slug] || "", matches: {} });
+      g.matches[String(e.id)] = sbMatch(e, info);
+    }
+    for (const d in out) for (const id in out[d]) { const g = out[d][id]; g.matches = Object.values(g.matches).sort((a, b) => (a.dateUtc || "").localeCompare(b.dateUtc || "")); }
+    return out;
+  }
+
   // lgIds: 화면 필터에서 켠 리그만 ESPN에 요청 (v3.0.21~, 없으면 전부)
   async function matchesForDate(isoDate, lgIds) {
     const today = ptDateOf(new Date().toISOString());
@@ -658,19 +715,53 @@
     let fails = 0;
     const res = await pool(jobs, 8, ([s, d]) => scoreboard(s, d, ttl).then(sb => [s, sb]).catch(e => { fails++; log("scoreboard fail", s, d, e); return null; }));
     if (fails === jobs.length) throw new Error("ESPN 연결 실패");
-    const groups = {};
-    for (const r of res) {
-      if (!r) continue;
-      const [slug, sb] = r, info = leagueOfSlug(slug);
-      for (const e of sb.events || []) {
-        if (!e.date || ptDateOf(e.date) !== isoDate) continue;
-        const g = groups[info.id] || (groups[info.id] = { info, slug, matches: {} });
-        g.matches[String(e.id)] = sbMatch(e, info);
+    const evs = [], okSlug = {};
+    res.forEach((r, k) => { const s = jobs[k][0]; okSlug[s] = (okSlug[s] ?? true) && !!r; if (r) for (const e of r[1].events || []) evs.push([s, e]); });
+    const day = eventsToGroups(evs, isoDate)[isoDate] || {};
+    // 저장: 두 날짜 모두 받은 리그만 (경기 없는 리그도 '없음'으로 저장)
+    const t = Date.now();
+    for (const s of slugs) if (okSlug[s]) { const id = String(LG_OF_SLUG[s].id); schedPut(isoDate, id, day[id] ? { flag: day[id].flag, matches: day[id].matches } : null, t); }
+    schedSave();
+    return groupsOut(Object.values(day));
+  }
+  // 어제 ~ 7일 뒤 일정을 뒤에서 미리 받아 저장 (리그마다 월 단위 1~2번 요청, 리그별 6시간에 한 번)
+  let prefetching = false;
+  async function prefetchSchedule(lgIds) {
+    if (prefetching) return { busy: true };
+    prefetching = true;
+    try {
+      const today = ptDateOf(new Date().toISOString()), from = isoAdd(today, -1), to = isoAdd(today, 7);
+      const want = lgIds && lgIds.length ? new Set(lgIds.map(String)) : null;
+      const meta = Store.get("sched_meta", {}) || {};
+      const slugs = Object.keys(LG_OF_SLUG).filter(s => (!want || want.has(String(LG_OF_SLUG[s].id))) && Date.now() - (meta[LG_OF_SLUG[s].id] || 0) > 6 * 3600e3);
+      if (!slugs.length) return { done: 0 };
+      // PT 날짜는 UTC로 다음 날까지 걸치므로 to+1 까지의 달
+      const months = [...new Set([from, isoAdd(to, 1)].map(d => d.slice(0, 7).replace("-", "")))];
+      const jobs = [];
+      for (const s of slugs) for (const m of months) jobs.push([s, m]);
+      const res = await pool(jobs, 3, ([s, m]) => esJson(`${ESPN}${s}/scoreboard?dates=${m}&limit=300`, 3 * 3600)
+        .then(sb => { const lgd = (sb.leagues || [])[0] || {}, logo = ((lgd.logos || [])[0] || {}).href; if (logo) LEAGUE_LOGO[s] = logo; return sb; })
+        .catch(e => { log("prefetch fail", s, m, e); return null; }));
+      const bySlug = {};
+      res.forEach((r, k) => { const s = jobs[k][0]; const b = bySlug[s] || (bySlug[s] = { ok: true, evs: [] }); if (!r) b.ok = false; else for (const e of r.events || []) b.evs.push([s, e]); });
+      const t = Date.now();
+      let n = 0;
+      for (const s of Object.keys(bySlug)) {
+        const b = bySlug[s];
+        if (!b.ok) continue;
+        const id = String(LG_OF_SLUG[s].id), all = eventsToGroups(b.evs);
+        for (let d = from; d <= to; d = isoAdd(d, 1)) {
+          const g = (all[d] || {})[id];
+          const cur = (schedLoad()[d] || {})[id];
+          if (cur && cur.t > t) continue;
+          schedPut(d, id, g ? { flag: g.flag, matches: g.matches } : null, t);
+        }
+        meta[id] = t; n++;
       }
-    }
-    return Object.values(groups).sort((x, y) => ((x.info.order ?? 100) - (y.info.order ?? 100)) || x.info.name.localeCompare(y.info.name))
-      .map(g => ({ id: g.info.id, name: g.info.name, country: g.info.country, flag: LEAGUE_LOGO[g.slug] || "",
-                   matches: Object.values(g.matches).sort((a, b) => (a.dateUtc || "").localeCompare(b.dateUtc || "")) }));
+      Store.set("sched_meta", meta);
+      schedSave();
+      return { done: n };
+    } finally { prefetching = false; }
   }
 
   // ---- 순위 ----
@@ -1931,6 +2022,8 @@
     const q = Object.fromEntries(u.searchParams.entries());
     const body = opts && opts.body ? JSON.parse(opts.body) : {};
     switch (u.pathname) {
+      case "/api/matches_cached": { const lg = q.lg ? String(q.lg).split(",").filter(Boolean) : null; return cachedMatches(q.date, lg) || { leagues: null }; }
+      case "/api/prefetch": return await prefetchSchedule(q.lg ? String(q.lg).split(",").filter(Boolean) : null);
       case "/api/matches": return { leagues: await matchesForDate(q.date, q.lg ? String(q.lg).split(",").filter(Boolean) : null),
         allLeagues: D.LEAGUES.map(l => ({ id: l.id, name: l.name, country: l.country, extra: !!l.extra })) };
       case "/api/player": return await playerDetail(q.id);
