@@ -2027,12 +2027,22 @@
     nor: ["Norway"], swe: ["Sweden"], rou: ["Romania"], irl: ["Ireland", "Republic of Ireland"], ksa: ["Saudi Arabia"], arg: ["Argentina"], mex: ["Mexico"] };
   const isCupSlug = s => /^(uefa|fifa|conmebol|concacaf|afc|caf)\./.test(s) && s !== "fifa.friendly";
   const LGM = {};   // 리그별 메모리 캐시 {키: [시각, 값]}
-  const lgMemo = async (key, ttl, fn) => { const h = LGM[key]; if (h && now() - h[0] < ttl) return h[1]; const v = await fn(); LGM[key] = [now(), v]; return v; };
-  const lgStore = (key, ttlSec, fn) => async () => {   // 기기에 저장 (앱을 다시 켜도 빠르게)
+  const LGP = {};   // 받는 중인 것 (여러 탭이 동시에 같은 걸 요청해도 한 번만 받음)
+  const lgMemo = async (key, ttl, fn) => {
+    const h = LGM[key]; if (h && now() - h[0] < ttl) return h[1];
+    if (LGP[key]) return LGP[key];
+    LGP[key] = (async () => { try { const v = await fn(); LGM[key] = [now(), v]; return v; } finally { delete LGP[key]; } })();
+    return LGP[key];
+  };
+  // 기기에 저장 (앱을 다시 켜도 빠르게). 오래됐어도 저장본을 바로 주고 뒤에서 새로 받음. 빈 결과는 저장 안 함
+  const lgStore = (key, ttlSec, fn, empty) => async () => {
     const sv = Store.get(key, null);
-    if (sv && now() - (sv.t || 0) < ttlSec) return sv.v;
-    try { const v = await fn(); Store.set(key, { t: now(), v }); return v; }
-    catch (e) { if (sv) return sv.v; throw e; }
+    const fresh = async () => { const v = await fn(); if (!(empty && empty(v))) Store.set(key, { t: now(), v }); else if (!sv) throw new Error("ESPN에서 받지 못했어요"); return v; };
+    if (sv && !(empty && empty(sv.v))) {
+      if (now() - (sv.t || 0) >= ttlSec && !LGP["bg_" + key]) LGP["bg_" + key] = fresh().catch(e => log("league bg refresh fail", key, e)).finally(() => { delete LGP["bg_" + key]; });
+      return sv.v;
+    }
+    return fresh();
   };
   const curYear = () => new Date().getUTCFullYear();
 
@@ -2087,7 +2097,7 @@
     const M = await leagueMeta(id);
     return lgMemo("sq_" + id, 600, lgStore("lg_sq_" + id, 12 * 3600, async () => {
       const teams = await leagueTeams(id);
-      const res = await limitAll(teams, 4, async t => {
+      const one = async t => {
         const r = await esJson(`${ESPN}${M.slug}/teams/${t.id}/roster`, 12 * 3600);
         return (r.athletes || []).map(a => {
           const sp = ((a.statistics || {}).splits || {}), st = flatStats(sp.categories);
@@ -2098,9 +2108,12 @@
             yc: st.yellowCards || 0, rc: st.redCards || 0, fc: st.foulsCommitted || 0, fs: st.foulsSuffered || 0, sv: st.saves || 0, gc: st.goalsConceded || 0, sf: st.shotsFaced || 0,
             inj: inj ? { status: inj.status || (inj.type || {}).description || "", date: (inj.date || "").slice(0, 10), detail: ((inj.details || {}).type) || "" } : null };
         });
-      });
+      };
+      const res = await limitAll(teams, 6, one);
+      const miss = teams.filter((t, i) => !res[i]);   // 실패한 팀은 한 번 더
+      if (miss.length) { const r2 = await limitAll(miss, 3, one); miss.forEach((t, i) => { res[teams.indexOf(t)] = r2[i]; }); }
       return res.filter(Boolean).flat();
-    }));
+    }, v => !v || !v.length));
   }
   // 팀 시즌 지표 (ESPN core: 점유율·xG·큰 기회·패스 정확도·클린 시트 등, 6시간 저장)
   async function leagueTeamStats(id) {
@@ -2113,7 +2126,7 @@
         if (d && d.splits) out[t.id] = flatStats((d.splits || {}).categories);
       });
       return out;
-    }));
+    }, v => !v || !Object.keys(v).length));
   }
   // ---- 화면용 묶음 ----
   async function leagueFull(id, tab, q) {
@@ -2145,7 +2158,7 @@
       return Object.assign(base, { players, pass });
     }
     const evs = await leagueEvents(id);
-    const ts = tab === "tstats" ? await leagueTeamStats(id) : null;
+    const ts = tab === "tstats" ? await leagueTeamStats(id).catch(() => ({})) : null;
     return Object.assign(base, { players, teams, events: tab === "sched" || tab === "tstats" ? evs : null, teamStats: ts });
   }
   const eaLite = e => ({ id: e.id, ovr: e.ovr, pos: e.pos, img: e.img, face: e.face, nationFlag: e.nationFlag, name: e.name, common: e.common, last: e.last, isGK: e.isGK, birth: e.birth });
@@ -2344,6 +2357,7 @@
       case "/api/team_fx": return await teamFixturesSeason(q.id, q.season);
       case "/api/leaders": return await leadersFor(q.league || "");
       case "/api/league": return await leagueFull(q.id || "47", q.tab || "table", q);
+      case "/api/league_warm": { await leagueSquads(q.id || "47"); return { ok: true }; }
       case "/api/former": return await formerClubs(q.home || "", q.away || "", (q.hp || "").split(",").filter(Boolean), (q.ap || "").split(",").filter(Boolean));
       case "/api/standings": return await standings(q.league || "47", q.season || null);
       case "/api/match": return await matchDetail(q.id, q.fast === "1", q.league || "");
