@@ -576,13 +576,13 @@ tr[data-act=team]{cursor:pointer} tr[data-act=team]:hover td{background:#f9fafb}
 .chg .ci .nm{font-weight:800;font-size:12.5px;line-height:1.2;overflow-wrap:anywhere}.chg .ci .sub{font-size:11px;color:var(--muted)}
 .chg .ci .ovr-s{flex-shrink:0}.chg .ci.empty{min-height:34px}
 .chgbox .chg{margin-top:0;padding-top:0;border-top:0}
-/* 스포 방지 (body.nospoil): .spo = 흐리게(누르면 보임), .spo-x = 숨김, .spo-box = 제목만 두고 내용 흐리게 */
+/* 스포 방지 (body.nospoil): .spo = 흐리게(전체 해제 전까지 항상 가림), .spo-x = 숨김, .spo-box = 제목만 두고 내용 흐리게 */
 .spobtn.on{background:#111827;color:#fde047}
-body.nospoil .spo:not(.peek){filter:blur(7px);cursor:pointer;user-select:none}
+body.nospoil .spo{filter:blur(7px);user-select:none}
 body.nospoil .spo-x{display:none!important}
-body.nospoil .spo-box:not(.peek){position:relative;cursor:pointer}
-body.nospoil .spo-box:not(.peek) > :not(:first-child){filter:blur(9px);pointer-events:none;user-select:none}
-body.nospoil .spo-box:not(.peek)::after{content:"스포 방지 중 · 누르면 보기";position:absolute;left:50%;top:55%;transform:translate(-50%,-50%);background:#111827e6;color:#fde047;font-size:12px;font-weight:800;padding:6px 12px;border-radius:999px;white-space:nowrap}
+body.nospoil .spo-box{position:relative}
+body.nospoil .spo-box > :not(:first-child){filter:blur(9px);pointer-events:none;user-select:none}
+body.nospoil .spo-box::after{content:"스포 방지 중";position:absolute;left:50%;top:55%;transform:translate(-50%,-50%);background:#111827e6;color:#fde047;font-size:12px;font-weight:800;padding:6px 12px;border-radius:999px;white-space:nowrap}
 .sb-top .sb-spo{width:30px;height:30px;margin-left:6px;flex-shrink:0}
 /* 데스크톱 벤치 명단 아래: 두 팀의 선발 변화를 같은 높이에서 (한 줄로 나뉜 구역) */
 .chgrow{margin-top:14px;padding-top:4px;border-top:1px solid #e5e7eb}
@@ -660,7 +660,7 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 84, "version": "3.0.28", "live": true, "platform": "android"};</script>
+<script>window.FS_UI = {"build": 87, "version": "3.0.31", "live": true, "platform": "android"};</script>
 <script src="/live/engine_data.js"></script>
 <script src="/live/engine.js"></script>
 <script>
@@ -918,20 +918,11 @@ function applyNospoil() {
   const on = nospoilOn();
   document.body.classList.toggle("nospoil", on);
   document.querySelectorAll(".spobtn").forEach(b => { b.innerHTML = on ? SPO_ON : SPO_OFF; b.classList.toggle("on", on); b.title = on ? "스코어 보이기 (지금 가림)" : "스코어 가리기 (스포 방지)"; });
-  if (!on) document.querySelectorAll(".spo.peek,.spo-box.peek").forEach(x => x.classList.remove("peek"));
 }
 function toggleNospoil() {
   try { localStorage.setItem("fs_nospoil", nospoilOn() ? "0" : "1"); } catch (e) {}
   applyNospoil();
 }
-// 가린 곳을 누르면 그것만 잠깐 보기 (경기 줄의 스코어를 눌러도 경기로 넘어가지 않고 먼저 보여줌)
-document.addEventListener("click", e => {
-  if (!document.body.classList.contains("nospoil")) return;
-  const el = e.target.closest(".spo:not(.peek), .spo-box:not(.peek)");
-  if (!el || e.target.closest("[data-act=nospoil]")) return;
-  e.stopPropagation(); e.preventDefault();
-  el.classList.add("peek");
-}, true);
 // ---- 탭 좌우 스와이프(폰): 경기(이벤트/라인업/전적/순위)·팀·선수 탭 ----
 (function () {
   let sx = 0, sy = 0, st = 0, ok = false;
@@ -979,11 +970,23 @@ function renderHeader() {
 async function showHome(force = false) {
   S.view = "home"; renderHeader();
   const main = $("#main");
-  main.innerHTML = `<div class="narrow"><div class="box center"><div class="spin"></div>경기 일정을 불러오는 중...</div></div>`;
   const myDate = S.date;
+  // v3.0.31~ 저장해 둔 일정을 먼저 바로 보여주고, 뒤에서 ESPN으로 최신 상태(시간 변경·연기·취소·스코어)를 받아 바꿈
+  let shown = false;
+  S.homeStale = false;
+  if (!force) {
+    try {
+      const c = await api("/api/matches_cached?date=" + myDate + lgQuery(), {}, 3000);
+      if (c && c.leagues && (c.leagues.length || c.complete) && myDate === S.date && S.view === "home") {
+        S.leagues = c.leagues; S.homeStale = true; renderHome(); shown = true;
+      }
+    } catch (e) {}
+  }
+  if (!shown) main.innerHTML = `<div class="narrow"><div class="box center"><div class="spin"></div>경기 일정을 불러오는 중...</div></div>`;
   try {
     const d = await api("/api/matches?date=" + myDate + lgQuery() + (force ? "&t=" + Date.now() : ""));
     if (myDate !== S.date || S.view !== "home") return;
+    S.homeStale = false;
     S.leagues = d.leagues || [];
     if (d.allLeagues) { S.allLeagues = d.allLeagues; lgDefaults(); }
     renderHome();
@@ -992,7 +995,10 @@ async function showHome(force = false) {
         if (S.view !== "home" || document.hidden) return;
         try { const d2 = await api("/api/matches?date=" + S.date + lgQuery()); if (S.view === "home") { S.leagues = d2.leagues || []; renderHome(); } } catch (e) {}
       }, 60000);
+    // 처음 한 번: 어제 ~ 7일 뒤 일정을 뒤에서 미리 받아 저장 (리그별 6시간에 한 번만 실제로 받음)
+    if (!S.prefetched) { S.prefetched = true; setTimeout(() => api("/api/prefetch?x=1" + lgQuery(), {}, 120000).catch(() => {}), 4000); }
   } catch (e) {
+    if (shown && myDate === S.date && S.view === "home") { S.homeStale = "fail"; renderHome(); return; }
     main.innerHTML = `<div class="narrow"><div class="box center" style="color:#e11d48">경기 일정을 불러오지 못했습니다 (${esc(e.message)}).<br/><button class="btn y" data-act="refresh" style="margin-top:6px">다시 시도</button></div></div>`;
   }
 }
@@ -1077,7 +1083,7 @@ function renderHome() {
     return;
   }
   const vis = S.leagues.filter(lg => lgVisible(lg.id));
-  const note = "";
+  const note = S.homeStale ? `<div class="faint" style="font-size:11.5px;text-align:center;margin:-2px 0 8px">${S.homeStale === "fail" ? "저장해 둔 일정이에요 · 지금 연결이 안 돼서 최신이 아닐 수 있어요" : '<span class="spin" style="width:10px;height:10px;border-width:2px;display:inline-block;vertical-align:-1px;margin:0 5px 0 0"></span>최신 상태 확인 중…'}</div>` : "";
   if (!vis.length) {
     $("#main").innerHTML = `<div class="narrow"><div class="box center">선택한 리그에는 ${dayLabel(S.date)} (PT) 경기가 없습니다.<br/>(이날 다른 리그 경기 ${S.leagues.reduce((n, l) => n + l.matches.length, 0)}개는 필터로 숨김)<button class="btn y" data-act="lfilter" style="margin-top:6px">리그 필터 열기</button></div></div>`;
     return;
@@ -2745,12 +2751,24 @@ applyNospoil();
   // PC: 받아 둔 새 버전이 있는데 이 프로그램(서버)이 바로 바꾸지 못하는 예전 설치본(v3.0.18 이하)이면,
   //  창을 닫을 때 서버도 같이 끔 -> 다음에 켤 때 새 버전이 바로 적용됨 (작업 관리자에서 python 끌 필요 없음)
   if (!window.FSNative) {
-    let pending = false;
+    let pending = false, shown = false;
+    const t0 = Date.now();
+    // v3.0.18 이후 서버: 프로그램을 켠 뒤 몇 초 있다가 새 버전을 받음 -> 창은 이미 예전 화면으로 열려 있음.
+    //  켠 지 30초 안에 받아지면 바로 새로 고침, 그 뒤면 아래에 "누르면 적용" 띠를 띄움
+    const bar = v => {
+      if (shown) return; shown = true;
+      const b = document.createElement("div");
+      b.textContent = "새 버전 " + ((v.next || {}).version || "") + " 받았어요 · 눌러서 적용";
+      b.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;background:#111827;color:#fde047;font-weight:800;font-size:13px;padding:9px 16px;border-radius:999px;cursor:pointer;box-shadow:0 4px 14px #0004";
+      b.onclick = () => location.reload();
+      document.body.appendChild(b);
+    };
     const chk = () => fetch("/api/version", { cache: "no-store" }).then(r => r.json()).then(v => {
       const nb = +((v.next || {}).build || 0), cb = +((v.live || {}).build || v.shell || 0);
       pending = !v.liveSwitch && nb > cb;
+      if (v.liveSwitch && nb > cb) { if (Date.now() - t0 < 30000) location.reload(); else bar(v); }
     }).catch(() => {});
-    setTimeout(chk, 20000); setInterval(chk, 30 * 60000);
+    [8000, 14000, 22000].forEach(t => setTimeout(chk, t)); setInterval(chk, 30 * 60000);
     window.addEventListener("pagehide", () => { if (pending) try { navigator.sendBeacon("/api/shutdown", "{}"); } catch (e) {} });
   }
 })();
