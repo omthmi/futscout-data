@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<base href="https://appassets.androidplatform.net/assets/www/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#ffffff" />
 <title>FutScout · EA FC 27 라인업</title>
-<link rel="icon" href="/app_icon.ico" />
+<link rel="icon" href="app_icon.ico" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet" />
 <style>
@@ -59,6 +60,7 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 /* 리그 페이지 (v3.0.32) */
 .lg-star{margin-left:auto;flex-shrink:0;background:#ffffff26;color:inherit;border-radius:999px;padding:6px 12px;font-weight:800;font-size:12.5px}
 .lg-star.on{background:#fde047;color:#111827}
+.lg-sel{min-width:180px;font-weight:800}
 .lg-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .lg-chips button{padding:5px 11px;border-radius:999px;background:#f3f4f6;font-size:12.5px;font-weight:700;color:var(--muted)}
 .lg-chips button.on{background:#111827;color:#fff}
@@ -101,15 +103,23 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .bk-t img{width:20px;height:20px;object-fit:contain}.bk-t span{flex:1;min-width:0}.bk-t.w{font-weight:900}.bk-t.l{color:#9ca3af}
 .bk-t+.bk-t{border-top:1px solid #f3f4f6}
 .bk-legs{font-size:10.5px;color:var(--faint);padding:4px 9px;background:#f9fafb;cursor:pointer}
-.lm .lm-q{width:100%;padding:10px 14px;border-radius:12px;border:1px solid #2c3240;background:#11151d;color:#e5e7eb;font-size:14px;margin-bottom:6px}
+.mdl.lm{background:#f3f4f6;color:var(--text);border:0;box-shadow:0 20px 50px #0004}
+.mdl.lm::-webkit-scrollbar-thumb{background:#0002}
+.lm .x{background:#e5e7eb;color:#4b5563}
+.lm .lm-q{width:100%;padding:11px 14px;border-radius:12px;border:1px solid #e5e7eb;background:#fff;color:var(--text);font-size:14px;margin-bottom:6px;outline:none}
+.lm .lm-q:focus{border-color:#9ca3af}
+.lg-sclub{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px;line-height:1.25}
+.lg-sclub img{width:20px;height:20px;object-fit:contain;flex-shrink:0}
+.lg-sclub.r{justify-content:flex-end;text-align:right}
+.lg-smid{width:86px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--faint);line-height:1.3}.lg-smid b{font-size:15px;color:var(--text)}
 .lm-sec{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:13px;margin:14px 2px 6px;gap:8px;flex-wrap:wrap}
-.lm-mini{font-size:11.5px;padding:3px 9px;border-radius:999px;background:#1f2430;border:1px solid #2c3240;color:#e5e7eb}
+.lm-mini{font-size:11.5px;padding:4px 10px;border-radius:999px;background:#fff;border:1px solid #e5e7eb;color:var(--text);font-weight:700}
 .lm-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px}
-.lm-item{display:flex;align-items:center;background:#1f2430;border:1px solid #2c3240;border-radius:12px}
-.lm-go{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:9px 10px;text-align:left;color:#e5e7eb;font-size:13.5px;font-weight:700}
+.lm-item{display:flex;align-items:center;background:#fff;border-radius:14px;box-shadow:0 1px 2px #0000000f}
+.lm-go{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:10px 12px;text-align:left;color:var(--text);font-size:13.5px;font-weight:800}
 .lm-go img{width:24px;height:24px;object-fit:contain;flex-shrink:0}
 .lm-c{color:#9ca3af;font-size:11px;font-weight:500;margin-left:6px}
-.lm-star{font-size:19px;padding:6px 12px;color:#6b7280}.lm-star.on{color:#fde047}
+.lm-star{font-size:19px;padding:6px 12px;color:#d1d5db}.lm-star.on{color:#f59e0b}
 @media (max-width:720px){ .lg-tr{grid-template-columns:38px minmax(0,1fr) 78px} .lg-mv{grid-column:2/4;order:3} .lg-c{width:52px;font-size:12px} .bk-col{min-width:180px} }
 .tblbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .tblbar .seg2{margin-bottom:0}
@@ -714,6 +724,9 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
+<script>window.FS_UI = {"build": 91, "version": "3.0.35", "live": true, "platform": "android"};</script>
+<script src="/live/engine_data.js"></script>
+<script src="/live/engine.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -2022,9 +2035,9 @@ function lgTabs(M) {
   const t = [["table", "순위"]];
   if (M.cup) t.push(["bracket", "플레이오프"]);
   t.push(["matches", "경기"]);
-  if (!M.national) t.push(["pstats", "선수 통계"], ["tstats", "팀 통계"], ["transfers", "이적"], ["totw", "이번 주의 팀"]);
-  t.push(["seasons", "시즌"]);
-  if (!M.national) t.push(["ea", "EA"], ["power", "전력 vs 순위"], ["value", "가치"], ["sched", "남은 일정"], ["squad", "스쿼드"]);
+  if (M.national) { t.push(["seasons", "시즌"]); return t; }
+  t.push(["sched", "남은 일정"], ["pstats", "선수 통계"], ["tstats", "팀 통계"], ["totw", "이번 주의 팀"], ["ea", "능력치"], ["power", "전력 vs 순위"], ["value", "가치"], ["squad", "스쿼드"],
+    ["seasons", "시즌"], ["transfers", "이적"]);
   return t;
 }
 async function showLeague(id, tab) {
@@ -2037,7 +2050,8 @@ async function showLeague(id, tab) {
     $("#main").innerHTML = `<div class="narrow"><div class="tm-hero" style="background:#1f2937;color:#fff"><button class="bk" data-act="back">‹ 뒤로</button>
       <div class="top"><img src="https://images.fotmob.com/image_resources/logo/leaguelogo/${esc(id)}.png" onerror="this.style.visibility='hidden'"/><div><div class="nm">${esc(info.name || "")}</div><div class="sub">${esc(info.country || "")}</div></div></div></div>
       <div class="box center"><div class="spin"></div>리그 정보를 불러오는 중...</div></div>`;
-    try { const d = await api(`/api/league?id=${id}&tab=table`, {}, 30000); if (S.view !== "league" || S.lg.id !== id) return; S.lg.meta = d.meta; }
+    try { const d = await api(`/api/league?id=${id}&tab=table`, {}, 30000); if (S.view !== "league" || S.lg.id !== id) return; S.lg.meta = d.meta;
+      if (!d.meta.national) setTimeout(() => api(`/api/league_warm?id=${id}`, {}, 150000).catch(() => {}), 1500); }   // 명단(여러 탭이 씀)을 미리 받아 둠
     catch (e) { $("#main").innerHTML = `<div class="narrow"><div class="box center" style="color:#e11d48">리그 정보를 불러오지 못했습니다 (${esc(e.message)}).<button class="btn y" data-act="back" style="margin-top:6px">뒤로</button></div></div>`; return; }
   }
   const tabs = lgTabs(S.lg.meta);
@@ -2045,15 +2059,15 @@ async function showLeague(id, tab) {
   renderLeague();
   window.scrollTo(0, 0);
   if (S.ltab === "table") return lgTableLoad(S.lgSeason || null);
-  if (!S.lg.data[S.ltab] || S.ltab === "totw") {
+  const want = S.ltab;
+  if (!S.lg.data[want] || want === "totw") {
     try {
-      const d = await api(`/api/league?id=${id}&tab=${S.ltab}` + (S.ltab === "totw" && S.lgWeek ? "&week=" + S.lgWeek : ""), {}, 120000);
+      const d = await api(`/api/league?id=${id}&tab=${want}` + (want === "totw" && S.lgWeek ? "&week=" + S.lgWeek : ""), {}, 150000);
       if (S.view !== "league" || S.lg.id !== id) return;
-      S.lg.data[d && tab === S.ltab ? S.ltab : S.ltab] = d;
-      renderLeague();
-      if (S.ltab === "matches") lgScrollToday();
-    } catch (e) { const tb = $("#tabbody"); if (tb) tb.innerHTML = `<div class="box center" style="color:#e11d48">불러오지 못했습니다 (${esc(e.message)}).</div>`; }
-  } else if (S.ltab === "matches") lgScrollToday();
+      S.lg.data[want] = d;
+      if (S.ltab === want) renderLeague();
+    } catch (e) { const tb = $("#tabbody"); if (tb && S.ltab === want) tb.innerHTML = `<div class="box center" style="color:#e11d48">불러오지 못했습니다 (${esc(e.message)}).<button class="btn y" data-act="lgretry" style="margin-top:6px">다시 시도</button></div>`; }
+  }
 }
 function renderLeague() {
   const L = S.lg, M = L.meta || {}, tab = S.ltab, d = L.data[tab];
@@ -2072,6 +2086,7 @@ function renderLeague() {
 }
 async function lgTableLoad(season) {
   const id = S.lg.id;
+  const tb0 = $("#tbody"); if (tb0 && season) tb0.innerHTML = `<div class="center"><div class="spin"></div>${esc(season)} 시즌 순위표를 불러오는 중...</div>`;
   try {
     const d = await api("/api/standings?league=" + id + (season ? "&season=" + encodeURIComponent(season) : ""));
     if (S.view !== "league" || S.ltab !== "table" || S.lg.id !== id) return;
@@ -2089,6 +2104,7 @@ function lgPlayerCell(p, extra = "") {
     <div class="lg-ps trunc"><img src="${esc(p.teamLogo || "")}" onerror="this.remove()"/>${esc(p.team || "")}${extra}</div></div></div>`;
 }
 function lgTeamCell(t) { return `<div class="lg-tc" data-act="team" data-t="${esc(t.id)}"><img src="${esc(t.logo || "")}" onerror="this.style.visibility='hidden'"/><span class="trunc">${esc(t.short || t.name)}</span></div>`; }
+function lgSelect(list, cur, chg) { return `<div class="tblbar"><select class="tblsel lg-sel" data-chg="${chg}">${list.map(([k, l]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${l}</option>`).join("")}</select></div>`; }
 function lgChips(list, cur, act) { return `<div class="lg-chips">${list.map(([k, l]) => `<button class="${k === cur ? "on" : ""}" data-act="${act}" data-k="${k}">${l}</button>`).join("")}</div>`; }
 function lgRankList(rows, valFn, sub) {
   if (!rows.length) return `<div class="center faint">자료가 없어요.</div>`;
@@ -2144,7 +2160,7 @@ function lgPStatsHtml(d) {
   else { const [f, s, unit, asc] = spec[k]; sub = s;
     rows = P.map(p => Object.assign({ _v: f(p) }, p)).filter(p => p._v != null && p._v > 0).sort((a, b) => asc ? a._v - b._v : b._v - a._v).slice(0, 30);
     vf = p => p._v + (unit || ""); }
-  return `<div class="box pad">${lgChips(PCATS, k, "lpcat")}${lgRankList(rows, vf, sub)}
+  return `<div class="box pad">${lgSelect(PCATS, k, "lpcat")}${lgRankList(rows, vf, sub)}
     <div class="faint" style="font-size:11px;margin-top:8px">ESPN 시즌 기록 기준 (슈팅 정확도·골 결정력은 슈팅 10개 이상, 경기당은 5경기 이상). ${LG_STAT_NOTE}</div></div>`;
 }
 
@@ -2168,7 +2184,7 @@ function lgTStatsHtml(d) {
   const val = t => k === "att" ? t.attAvg : k === "sval" ? t.val : k === "eapow" ? t.eapow : (TS[t.id] || {})[k];
   const rows = Object.values(by).filter(t => val(t) != null && (val(t) !== 0 || !["att", "sval", "eapow"].includes(k))).sort((a, b) => TASC.has(k) ? val(a) - val(b) : val(b) - val(a));
   const none = !Object.keys(TS).length && !["att", "sval", "eapow"].includes(k);
-  return `<div class="box pad">${lgChips(TCATS, k, "ltcat")}${none ? `<div class="center faint">ESPN이 이 대회의 팀 지표를 주지 않아요.</div>` : lgRankList(rows, t => fmt(val(t)))}
+  return `<div class="box pad">${lgSelect(TCATS, k, "ltcat")}${none ? `<div class="center faint">ESPN이 이 대회의 팀 지표를 주지 않아요.</div>` : lgRankList(rows, t => fmt(val(t)))}
     <div class="faint" style="font-size:11px;margin-top:8px">ESPN 시즌 팀 지표 기준. 평균 관중은 끝난 홈경기 평균, 스쿼드 가치는 FutScout 가치 합계, EA 전력은 EA 능력치 상위 11명 평균이에요.</div></div>`;
 }
 
@@ -2221,8 +2237,8 @@ function lgEaHtml(d) {
   for (const [slot, ps] of slots) { const p = sorted.find(x => !used.has(x.id) && ps.includes(x.ea.pos)) || sorted.find(x => !used.has(x.id) && (slot === "G") === x.ea.isGK); if (p) { used.add(p.id); team.push(Object.assign({ slot }, p)); } }
   const k = S.leacat || "ovr", key = { ovr: p => p.ea.ovr, PAC: p => (p.ea.face || {}).PAC, SHO: p => (p.ea.face || {}).SHO, PAS: p => (p.ea.face || {}).PAS, DRI: p => (p.ea.face || {}).DRI, DEF: p => (p.ea.face || {}).DEF, PHY: p => (p.ea.face || {}).PHY }[k];
   const rows = P.filter(p => !p.ea.isGK || k === "ovr").map(p => Object.assign({ _v: key(p) || 0 }, p)).sort((a, b) => b._v - a._v).slice(0, 30);
-  return `<div class="box pad"><div class="h3" style="margin-bottom:6px">EA 베스트 11 (4-3-3)</div>${lgPitch(team, p => `${p.ea.pos}`)}</div>
-    <div class="box pad" style="margin-top:12px"><div class="h3" style="margin-bottom:6px">EA 능력치 순위</div>${lgChips([["ovr", "종합"], ["PAC", "속력"], ["SHO", "슛"], ["PAS", "패스"], ["DRI", "드리블"], ["DEF", "수비"], ["PHY", "피지컬"]], k, "leacat")}
+  return `<div class="box pad"><div class="h3" style="margin-bottom:6px">능력치 베스트 11 <span class="faint" style="font-size:12px">4-3-3 · EA FC 27</span></div>${lgPitch(team, p => `${p.ea.pos}`)}</div>
+    <div class="box pad" style="margin-top:12px"><div class="h3" style="margin-bottom:6px">능력치 순위</div>${lgChips([["ovr", "종합"], ["PAC", "속력"], ["SHO", "슛"], ["PAS", "패스"], ["DRI", "드리블"], ["DEF", "수비"], ["PHY", "피지컬"]], k, "leacat")}
     ${lgRankList(rows, p => p._v, p => ` · ${p.ea.pos}`)}<div class="faint" style="font-size:11px;margin-top:8px">EA FC 27 능력치 기준 (FotMob의 '최고 속도' 대신 EA 속력)</div></div>`;
 }
 function lgPowerHtml(d) {
@@ -2278,10 +2294,13 @@ function lgSquadHtml(d) {
 function lgSeasonsHtml(d) {
   const L = d.seasons || [];
   if (!L.length) return `<div class="box center faint">시즌 기록이 없어요.</div>`;
-  const tm = t => t ? `<span class="lg-club" data-act="team" data-t="${esc(t.id)}"><img src="${esc(t.logo || "")}" onerror="this.remove()"/><span class="trunc">${esc(t.name)}</span></span>` : `<span class="faint">-</span>`;
-  return `<div class="box pad"><div class="lg-row lg-hd"><span style="width:70px">시즌</span><span style="flex:1">우승</span><span style="flex:1">준우승</span></div>
-    ${L.map(s => `<div class="lg-row lg-season" data-act="lgseason" data-y="${s.year}"><b style="width:70px">${esc(s.label)}</b><span style="flex:1;min-width:0">${s.current ? `<span class="faint">진행 중 · 1위 </span>` : "🏆 "}${tm(s.w)}</span><span style="flex:1;min-width:0">${tm(s.r)}${s.how === "final" && s.score ? ` <span class="faint spo">결승 ${esc(s.score)}</span>` : ""}</span></div>`).join("")}
-    <div class="faint" style="font-size:11px;margin-top:8px">시즌을 누르면 그 시즌 순위표로 가요. ${S.lg.meta && S.lg.meta.cup ? "대회는 결승 결과 기준이에요." : ""}</div></div>`;
+  const tm = (t, right) => t ? `<span class="lg-sclub ${right ? "r" : ""}">${right ? "" : `<img src="${esc(t.logo || "")}" onerror="this.remove()"/>`}<span>${esc(t.name)}</span>${right ? `<img src="${esc(t.logo || "")}" onerror="this.remove()"/>` : ""}</span>` : `<span class="faint">-</span>`;
+  const mid = s => s.how === "final" && s.ws != null ? `<b class="spo">${s.ws} - ${s.ls}</b>${s.wso != null && s.ws === s.ls ? `<span class="spo">승부차기 ${s.wso}-${s.lso}</span>` : ""}<span>결승전</span>`
+    : s.pts && s.pts[0] != null ? `<b>${s.pts[0]} - ${s.pts[1] ?? "?"}</b><span>승점</span>` : "";
+  return `<div class="box pad"><div class="lg-row lg-hd"><span style="width:64px">시즌</span><span style="flex:1">🏆 우승</span><span class="lg-smid"></span><span style="flex:1;text-align:right">준우승</span></div>
+    ${L.map(s => `<div class="lg-row lg-season" data-act="lgseason" data-y="${s.year}"><b style="width:64px">${esc(s.label)}</b>
+      ${s.current ? `<span class="faint" style="flex:1;text-align:center">진행 중</span>` : `<span style="flex:1;min-width:0">${tm(s.w)}</span><span class="lg-smid">${mid(s)}</span><span style="flex:1;min-width:0;text-align:right">${tm(s.r, true)}</span>`}</div>`).join("")}
+    <div class="faint" style="font-size:11px;margin-top:8px">시즌 줄을 누르면 그 시즌 순위표로 가요. ${S.lg.meta && S.lg.meta.cup ? "대회는 결승전 결과 기준이에요." : "가운데 숫자는 우승·준우승 팀의 승점이에요."}</div></div>`;
 }
 
 // ---- 리그 메뉴 (트로피 아이콘): 팔로잉(경기 목록에 보이는 리그) + 그 외 리그, 이름을 누르면 리그 페이지 ----
@@ -2984,15 +3003,17 @@ document.addEventListener("click", async e => {
   else if (a === "fx") { if (t.dataset.id) go(`#/match/${t.dataset.l || "0"}/${t.dataset.id}`); }
   else if (a === "lfilter") openLeagueMenu();
   else if (a === "lmgo") { const id = t.dataset.l; closeModal(); if (id !== "other") go(`#/league/${id}/table`); }
-  else if (a === "ltab") { if (S.lg) go(`#/league/${S.lg.id}/${t.dataset.t}`); }
+  else if (a === "ltab") { if (S.lg) { if (t.dataset.t === "table") S.lgSeason = null; history.replaceState(null, "", `#/league/${S.lg.id}/${t.dataset.t}`); _routedHash = location.hash; showLeague(S.lg.id, t.dataset.t); } }
   else if (a === "lgfollow") { const id = t.dataset.l; S.hiddenLg.has(id) ? S.hiddenLg.delete(id) : S.hiddenLg.add(id); saveLgFilter(); $("#main")._hero = null; renderLeague(); if (S.ltab === "table" && S.tableData) { renderLeagueTable(); if (S.leaders) loadLeaders(S.lg.id); } }
+  else if (a === "lgretry") { if (S.lg) { delete S.lg.data[S.ltab]; showLeague(S.lg.id, S.ltab); } }
   else if (a === "lgmm") { S.lgMm = t.dataset.k; renderLeague(); }
   else if (a === "lpcat") { S.lpcat = t.dataset.k; renderLeague(); }
   else if (a === "ltcat") { S.ltcat = t.dataset.k; renderLeague(); }
   else if (a === "ltrf") { S.ltrf = t.dataset.k; renderLeague(); }
   else if (a === "ltrs") { S.ltrs = t.dataset.k; renderLeague(); }
   else if (a === "leacat") { S.leacat = t.dataset.k; renderLeague(); }
-  else if (a === "lgseason") { const y = +t.dataset.y, cur = S.lg.meta && +S.lg.meta.season.year; S.lgSeason = y === cur ? null : String(y); go(`#/league/${S.lg.id}/table`); if (S.ltab === "table") lgTableLoad(S.lgSeason); }
+  else if (a === "lgseason") { const y = +t.dataset.y, cur = S.lg.meta && +S.lg.meta.season.year; S.lgSeason = y === cur ? null : `${y}/${y + 1}`;
+    history.replaceState(null, "", `#/league/${S.lg.id}/table`); _routedHash = location.hash; showLeague(S.lg.id, "table"); }
   else if (a === "lftoggle") { const id = t.dataset.l; S.hiddenLg.has(id) ? S.hiddenLg.delete(id) : S.hiddenLg.add(id); lfChanged(false); }
   else if (a === "lfset") {
     const v = t.dataset.v, ids = [...S.allLeagues.map(l => l.id), "other"];
@@ -3019,6 +3040,8 @@ document.addEventListener("change", e => {
   if (c === "tsel") { S.tsel = e.target.value; renderTeam(); }
   else if (c === "tfx") { S.tfxSel = e.target.value; renderTeam(); }
   else if (c === "lseason") { if (S.view === "league") { const cur = S.tableData && S.tableData.seasons && S.tableData.seasons[0]; S.lgSeason = e.target.value === cur ? null : e.target.value; lgTableLoad(S.lgSeason); } else showTable(S.tableLeagueId, e.target.value); }
+  else if (c === "lpcat") { S.lpcat = e.target.value; renderLeague(); }
+  else if (c === "ltcat") { S.ltcat = e.target.value; renderLeague(); }
   else if (c === "lgweek") { S.lgWeek = e.target.value; if (S.lg) { S.lg.data.totw = null; showLeague(S.lg.id, "totw"); } }
 });
 $("#datepick").addEventListener("change", e => { if (e.target.value) { S.date = e.target.value; go("#/date/" + S.date); } });
