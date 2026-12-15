@@ -2167,8 +2167,8 @@
   async function leagueHistory(id, M) {
     const st = await esJson(`${ESPN_STAND}${M.slug}/standings`, 6 * 3600);
     const years = (st.seasons || []).map(s => +s.year).filter(Boolean).sort((a, b) => b - a).slice(0, 30);
-    const key = "lg_hist_" + id, H = Store.get(key, {}) || {};
-    const need = years.filter(y => !H[y] || (y >= +M.season.year - 1 && now() - (H[y].t || 0) > 6 * 3600));
+    const key = "lg_hist2_" + id, H = Store.get(key, {}) || {};   // v2: 결승 스코어를 우승팀 기준으로
+    const need = years.filter(y => !H[y] || (y >= +M.season.year - 1 && now() - (H[y].t || 0) > 6 * 3600) || (H[y].how === "none" && now() - (H[y].t || 0) > 7 * 24 * 3600));
     await limitAll(need.slice(0, 30), 3, async y => {
       try {
         const s = await esJson(`${ESPN_STAND}${M.slug}/standings?season=${y}`, 24 * 3600);
@@ -2179,7 +2179,7 @@
         const tm = t => t && t.id ? { id: String(t.id), name: t.displayName || "", logo: ((t.logos || [])[0] || {}).href || ES_TEAM_IMG(t.id) } : null;
         let w = rows[0] ? tm(rows[0].t) : null, r2 = rows[1] ? tm(rows[1].t) : null, how = "table";
         if (M.cup) {   // 대회: 결승 경기의 승자·패자
-          const yy = M.national ? [y] : [y + 1], months = M.national ? ["06", "07"] : ["05", "06"];
+          const yy = M.national ? [y] : [y + 1], months = M.national ? ["06", "07"] : ["05", "06", "08"];
           let fin = null;
           for (const yr of yy) for (const mo of months) {
             if (fin) break;
@@ -2188,8 +2188,9 @@
           }
           if (fin) { const f = evCompact(fin, id); if (f.status === "FT") { const hw = f.home.winner || (!f.away.winner && (f.home.score > f.away.score || (f.home.so ?? -1) > (f.away.so ?? -1)));
             w = { id: (hw ? f.home : f.away).id, name: (hw ? f.home : f.away).name, logo: (hw ? f.home : f.away).logo }; r2 = { id: (hw ? f.away : f.home).id, name: (hw ? f.away : f.home).name, logo: (hw ? f.away : f.home).logo };
-            how = "final"; H[y] = { t: now(), w, r: r2, how, score: `${f.home.score}-${f.away.score}`, finalId: f.id }; return; } }
-          if (!rows.length) { H[y] = { t: now(), w: null, r: null, how: "none" }; return; }
+            const W = hw ? f.home : f.away, Lz = hw ? f.away : f.home;
+            how = "final"; H[y] = { t: now(), w, r: r2, how, ws: W.score, ls: Lz.score, wso: W.so, lso: Lz.so, finalId: f.id, done: true }; return; } }
+          H[y] = { t: now(), w: null, r: null, how: "none", done: y < +M.season.year - 1 }; return;   // 결승을 못 찾으면 비워 둠 (리그 페이즈 1위는 우승팀이 아님)
         }
         H[y] = { t: now(), w, r: r2, how, pts: rows[0] ? [rows[0].p, rows[1] ? rows[1].p : null] : null, done: y < +M.season.year };
       } catch (e) { log("history fail", id, y, e); }
