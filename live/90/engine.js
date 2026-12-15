@@ -2015,6 +2015,325 @@
   }
 
   // ------------------------------------------------------------------
+  // v3.0.32: 리그 페이지 (순위·플레이오프·경기·선수/팀 통계·이적·이번 주의 팀·시즌 + EA·전력·가치·남은 일정·스쿼드)
+  // ------------------------------------------------------------------
+  const LG_COLOR = { "eng.1": "#38003c", "esp.1": "#c8102e", "ita.1": "#0b2a6f", "ger.1": "#b5000d", "fra.1": "#091c3e", "uefa.champions": "#0a1b4d",
+    "uefa.europa": "#1a1a1a", "uefa.europa.conf": "#0f5132", "eng.2": "#1a2c55", "ned.1": "#d4471e", "por.1": "#06254d", "usa.1": "#0b2341",
+    "sco.1": "#2b1a5a", "bel.1": "#0e2b4a", "tur.1": "#c8102e", "aut.1": "#7a0019", "sui.1": "#b00020", "den.1": "#0a3161", "nor.1": "#0b3d91",
+    "swe.1": "#004b87", "rou.1": "#002b7f", "irl.1": "#0b6b3a", "ksa.1": "#0f5132", "arg.1": "#163a6b", "mex.1": "#0b3b2e", "uefa.nations": "#0a1b4d",
+    "fifa.friendly": "#1f2937", "fifa.world": "#7a1e2c", "uefa.euro": "#0a2a6b" };
+  const LG_NATION = { eng: ["England"], esp: ["Spain"], ita: ["Italy"], ger: ["Germany"], fra: ["France"], ned: ["Netherlands"], por: ["Portugal"],
+    usa: ["USA", "United States"], sco: ["Scotland"], bel: ["Belgium"], tur: ["Turkey", "Türkiye"], aut: ["Austria"], sui: ["Switzerland"], den: ["Denmark"],
+    nor: ["Norway"], swe: ["Sweden"], rou: ["Romania"], irl: ["Ireland", "Republic of Ireland"], ksa: ["Saudi Arabia"], arg: ["Argentina"], mex: ["Mexico"] };
+  const isCupSlug = s => /^(uefa|fifa|conmebol|concacaf|afc|caf)\./.test(s) && s !== "fifa.friendly";
+  const LGM = {};   // 리그별 메모리 캐시 {키: [시각, 값]}
+  const LGP = {};   // 받는 중인 것 (여러 탭이 동시에 같은 걸 요청해도 한 번만 받음)
+  const lgMemo = async (key, ttl, fn) => {
+    const h = LGM[key]; if (h && now() - h[0] < ttl) return h[1];
+    if (LGP[key]) return LGP[key];
+    LGP[key] = (async () => { try { const v = await fn(); LGM[key] = [now(), v]; return v; } finally { delete LGP[key]; } })();
+    return LGP[key];
+  };
+  // 기기에 저장 (앱을 다시 켜도 빠르게). 오래됐어도 저장본을 바로 주고 뒤에서 새로 받음. 빈 결과는 저장 안 함
+  const lgStore = (key, ttlSec, fn, empty) => async () => {
+    const sv = Store.get(key, null);
+    const fresh = async () => { const v = await fn(); if (!(empty && empty(v))) Store.set(key, { t: now(), v }); else if (!sv) throw new Error("ESPN에서 받지 못했어요"); return v; };
+    if (sv && !(empty && empty(sv.v))) {
+      if (now() - (sv.t || 0) >= ttlSec && !LGP["bg_" + key]) LGP["bg_" + key] = fresh().catch(e => log("league bg refresh fail", key, e)).finally(() => { delete LGP["bg_" + key]; });
+      return sv.v;
+    }
+    return fresh();
+  };
+  const curYear = () => new Date().getUTCFullYear();
+
+  async function leagueMeta(id) {
+    const info = LEAGUE_BY_ID[id] || {}, slug = info.espn;
+    if (!slug) throw new Error("ESPN에 없는 리그");
+    let sb = {};
+    try { sb = await esJson(`${ESPN}${slug}/scoreboard`, 6 * 3600); } catch (e) { log("league meta fail", slug, e); }   // 실패해도 기본 정보로 화면은 열림
+    const L = (sb.leagues || [])[0] || {}, se = L.season || {};
+    const logo = ((L.logos || [])[0] || {}).href; if (logo) LEAGUE_LOGO[slug] = logo;
+    return { id: String(id), slug, name: info.name || L.name || "", country: info.country || "", national: !!info.national,
+      cup: isCupSlug(slug), color: LG_COLOR[slug] || "#1f2937", logo: `https://images.fotmob.com/image_resources/logo/leaguelogo/${id}.png`, espnLogo: logo || "",
+      season: { year: se.year || curYear(), label: se.displayName || "", start: (L.calendarStartDate || se.startDate || "").slice(0, 10), end: (L.calendarEndDate || se.endDate || "").slice(0, 10) } };
+  }
+  function evCompact(e, leagueId) {
+    const c = (e.competitions || [])[0] || {}, cs = c.competitors || [];
+    const [code, txt] = statusOf(c.status || e.status);
+    const side = x => { const t = x.team || {}; let sc = x.score && typeof x.score === "object" ? x.score.displayValue : x.score;
+      sc = code === "PRE" || sc === "" || sc == null ? null : +sc;
+      return { id: String(t.id || ""), name: t.displayName || "", short: t.shortDisplayName || t.displayName || "", logo: t.logo || ES_TEAM_IMG(t.id), score: sc, winner: !!x.winner, so: x.shootoutScore ?? null }; };
+    const h = cs.find(x => x.homeAway === "home") || cs[0] || {}, a = cs.find(x => x.homeAway === "away") || cs[1] || {};
+    return { id: String(e.id), leagueId: String(leagueId), dateUtc: esIso(e.date), status: code, liveTime: txt, home: side(h), away: side(a),
+      round: (e.season || {}).slug || "", series: (c.series || {}).title || "", leg: (c.leg || {}).value || 0, note: ((c.notes || [])[0] || {}).headline || "", att: +c.attendance || 0 };
+  }
+  // 이번 시즌 전체 경기 (월 단위로 받음: 지난 달 하루, 이번 달 10분, 다음 달 6시간)
+  async function leagueEvents(id) {
+    const M = await leagueMeta(id);
+    return lgMemo("ev_" + id, 120, async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const s = M.season.start || `${M.season.year}-07-01`, e = M.season.end || `${+M.season.year + 1}-06-30`;
+      const months = []; let y = +s.slice(0, 4), m = +s.slice(5, 7);
+      while (`${y}-${String(m).padStart(2, "0")}` <= e.slice(0, 7) && months.length < 14) { months.push(`${y}${String(m).padStart(2, "0")}`); m++; if (m > 12) { m = 1; y++; } }
+      const cur = today.slice(0, 7).replace("-", "");
+      const res = await limitAll(months, 4, mm => esJson(`${ESPN}${M.slug}/scoreboard?dates=${mm}&limit=300`, mm < cur ? 24 * 3600 : mm === cur ? 600 : 6 * 3600));
+      const seen = new Set(), out = [];
+      for (const sb of res) for (const ev of (sb && sb.events) || []) { if (seen.has(ev.id)) continue; seen.add(ev.id); EV_SLUG[String(ev.id)] = M.slug; out.push(evCompact(ev, id)); }
+      return out.sort((a, b) => (a.dateUtc || "").localeCompare(b.dateUtc || ""));
+    });
+  }
+  // 순위표의 팀 (현재 시즌). 순위표가 없는 대회는 경기에 나온 팀
+  async function leagueTeams(id) {
+    const st = await standings(id, null);
+    const rows = []; for (const g of st.groups || []) for (const r of g.rows) rows.push(r);
+    if (rows.length) return rows;
+    const evs = await leagueEvents(id), m = {};
+    for (const f of evs) for (const t of [f.home, f.away]) if (t.id && !m[t.id]) m[t.id] = { id: t.id, name: t.name, short: t.short, logo: t.logo, rank: 0, pts: 0 };
+    return Object.values(m);
+  }
+  const flatStats = cats => { const o = {}; for (const c of cats || []) for (const s of c.stats || []) o[s.name] = +s.value || 0; return o; };
+  // 리그 모든 팀의 ESPN 명단 (시즌 기록·국적·나이·부상 포함) -> 선수 한 줄씩 (12시간 저장)
+  async function leagueSquads(id) {
+    const M = await leagueMeta(id);
+    return lgMemo("sq_" + id, 600, lgStore("lg_sq_" + id, 12 * 3600, async () => {
+      const teams = await leagueTeams(id);
+      const one = async t => {
+        const r = await esJson(`${ESPN}${M.slug}/teams/${t.id}/roster`, 12 * 3600);
+        return (r.athletes || []).map(a => {
+          const sp = ((a.statistics || {}).splits || {}), st = flatStats(sp.categories);
+          const inj = (a.injuries || [])[0];
+          return { id: String(a.id), name: a.displayName || "", short: a.shortName || "", teamId: t.id, team: t.short || t.name, teamLogo: t.logo,
+            pos: ((a.position || {}).abbreviation || ""), age: a.age || null, dob: (a.dateOfBirth || "").slice(0, 10), nat: a.citizenship || "", flag: ((a.flag || {}).href) || "",
+            app: st.appearances || 0, sub: st.subIns || 0, g: st.totalGoals || 0, a: st.goalAssists || 0, sh: st.totalShots || 0, sot: st.shotsOnTarget || 0,
+            yc: st.yellowCards || 0, rc: st.redCards || 0, fc: st.foulsCommitted || 0, fs: st.foulsSuffered || 0, sv: st.saves || 0, gc: st.goalsConceded || 0, sf: st.shotsFaced || 0,
+            inj: inj ? { status: inj.status || (inj.type || {}).description || "", date: (inj.date || "").slice(0, 10), detail: ((inj.details || {}).type) || "" } : null };
+        });
+      };
+      const res = await limitAll(teams, 6, one);
+      const miss = teams.filter((t, i) => !res[i]);   // 실패한 팀은 한 번 더
+      if (miss.length) { const r2 = await limitAll(miss, 3, one); miss.forEach((t, i) => { res[teams.indexOf(t)] = r2[i]; }); }
+      return res.filter(Boolean).flat();
+    }, v => !v || !v.length));
+  }
+  // 팀 시즌 지표 (ESPN core: 점유율·xG·큰 기회·패스 정확도·클린 시트 등, 6시간 저장)
+  async function leagueTeamStats(id) {
+    const M = await leagueMeta(id);
+    return lgMemo("ts_" + id, 600, lgStore("lg_ts_" + id, 6 * 3600, async () => {
+      const teams = await leagueTeams(id), out = {};
+      await limitAll(teams, 4, async t => {
+        let d = null;
+        for (const ty of [1, 2]) { try { d = await esJson(`${ESPN_CORE}${M.slug}/seasons/${M.season.year}/types/${ty}/teams/${t.id}/statistics`, 6 * 3600); if (d && d.splits) break; } catch (e) { d = null; } }
+        if (d && d.splits) out[t.id] = flatStats((d.splits || {}).categories);
+      });
+      return out;
+    }, v => !v || !Object.keys(v).length));
+  }
+  // ---- 화면용 묶음 ----
+  async function leagueFull(id, tab, q) {
+    const M = await leagueMeta(id);
+    const base = { meta: M };
+    if (tab === "table") return base;
+    if (tab === "matches") return Object.assign(base, { matches: await leagueEvents(id) });
+    if (tab === "bracket") {
+      const cur = bracketOf(await leagueEvents(id));
+      if (cur.length) return Object.assign(base, { bracket: cur });
+      // 이번 시즌 토너먼트가 아직이면 지난 시즌 대진표 (클럽 대회: 그해 2~6월, 국가대표 대회: 6~7월)
+      const y = +M.season.year, ms = M.national ? [`${y}06`, `${y}07`] : ["02", "03", "04", "05", "06"].map(m => `${y}${m}`);
+      const res = await limitAll(ms, 3, mm => esJson(`${ESPN}${M.slug}/scoreboard?dates=${mm}&limit=300`, 24 * 3600));
+      const evs = []; for (const sb of res) for (const ev of (sb && sb.events) || []) evs.push(evCompact(ev, id));
+      return Object.assign(base, { bracket: bracketOf(evs), prev: evs.length ? (M.national ? String(y) : `${y - 1}/${String(y).slice(2)}`) : "" });
+    }
+    if (tab === "seasons") return Object.assign(base, { seasons: await leagueHistory(id, M) });
+    if (tab === "transfers") return Object.assign(base, await leagueTransfers(id, M));
+    if (tab === "totw") return Object.assign(base, await leagueTotw(id, q.week || ""));
+    // 아래는 명단(+EA·가치)이 필요한 탭
+    const [sq, ix, T, teams] = await Promise.all([leagueSquads(id), eaIndex(4000), transfersData(4000), leagueTeams(id)]);
+    const val = T.val || {};
+    const players = sq.map(p => { const ea = ix ? ixGet(ix, p.id) : null; return Object.assign({}, p, { ea: ea ? eaLite(ea) : null, value: val[p.id] || null }); });
+    if (tab === "pstats") {
+      let pass = [];
+      try { const L = await esJson(`${ESPN_CORE}${M.slug}/seasons/${M.season.year}/types/1/leaders?limit=50`, 3 * 3600);
+        const c = (L.categories || []).find(c => c.name === "accuratePasses"); const byId = {}; players.forEach(p => byId[p.id] = p);
+        pass = ((c || {}).leaders || []).map(l => { const p = byId[refId(l.athlete)]; return p ? Object.assign({}, p, { pass: +l.value || 0 }) : null; }).filter(Boolean); } catch (e) {}
+      return Object.assign(base, { players, pass });
+    }
+    const evs = await leagueEvents(id);
+    const ts = tab === "tstats" ? await leagueTeamStats(id).catch(() => ({})) : null;
+    return Object.assign(base, { players, teams, events: tab === "sched" || tab === "tstats" ? evs : null, teamStats: ts });
+  }
+  const eaLite = e => ({ id: e.id, ovr: e.ovr, pos: e.pos, img: e.img, face: e.face, nationFlag: e.nationFlag, name: e.name, common: e.common, last: e.last, isGK: e.isGK, birth: e.birth });
+
+  // ---- 시즌 기록: 시즌마다 우승·준우승 (지난 시즌은 한 번 받으면 계속 저장) ----
+  async function leagueHistory(id, M) {
+    const st = await esJson(`${ESPN_STAND}${M.slug}/standings`, 6 * 3600);
+    const years = (st.seasons || []).map(s => +s.year).filter(Boolean).sort((a, b) => b - a).slice(0, 30);
+    const key = "lg_hist_" + id, H = Store.get(key, {}) || {};
+    const need = years.filter(y => !H[y] || (y >= +M.season.year - 1 && now() - (H[y].t || 0) > 6 * 3600));
+    await limitAll(need.slice(0, 30), 3, async y => {
+      try {
+        const s = await esJson(`${ESPN_STAND}${M.slug}/standings?season=${y}`, 24 * 3600);
+        const grp = s.children || [], rows = [];
+        const sv = (en, k) => { const x = (en.stats || []).find(z => z.name === k); return x ? +(x.value ?? 0) : 0; };
+        if (grp.length === 1) for (const en of (grp[0].standings || {}).entries || []) rows.push({ r: sv(en, "rank"), p: sv(en, "points"), t: en.team || {} });
+        rows.sort((a, b) => a.r - b.r);
+        const tm = t => t && t.id ? { id: String(t.id), name: t.displayName || "", logo: ((t.logos || [])[0] || {}).href || ES_TEAM_IMG(t.id) } : null;
+        let w = rows[0] ? tm(rows[0].t) : null, r2 = rows[1] ? tm(rows[1].t) : null, how = "table";
+        if (M.cup) {   // 대회: 결승 경기의 승자·패자
+          const yy = M.national ? [y] : [y + 1], months = M.national ? ["06", "07"] : ["05", "06"];
+          let fin = null;
+          for (const yr of yy) for (const mo of months) {
+            if (fin) break;
+            try { const sb = await esJson(`${ESPN}${M.slug}/scoreboard?dates=${yr}${mo}&limit=300`, 24 * 3600);
+              fin = (sb.events || []).filter(e => /final/i.test(((e.season || {}).slug || "") + " " + ((((e.competitions || [])[0] || {}).series || {}).title || "")) && !/semi|quarter|third/i.test((e.season || {}).slug || "")).pop() || fin; } catch (e) {}
+          }
+          if (fin) { const f = evCompact(fin, id); if (f.status === "FT") { const hw = f.home.winner || (!f.away.winner && (f.home.score > f.away.score || (f.home.so ?? -1) > (f.away.so ?? -1)));
+            w = { id: (hw ? f.home : f.away).id, name: (hw ? f.home : f.away).name, logo: (hw ? f.home : f.away).logo }; r2 = { id: (hw ? f.away : f.home).id, name: (hw ? f.away : f.home).name, logo: (hw ? f.away : f.home).logo };
+            how = "final"; H[y] = { t: now(), w, r: r2, how, score: `${f.home.score}-${f.away.score}`, finalId: f.id }; return; } }
+          if (!rows.length) { H[y] = { t: now(), w: null, r: null, how: "none" }; return; }
+        }
+        H[y] = { t: now(), w, r: r2, how, pts: rows[0] ? [rows[0].p, rows[1] ? rows[1].p : null] : null, done: y < +M.season.year };
+      } catch (e) { log("history fail", id, y, e); }
+    });
+    Store.set(key, H);
+    return years.map(y => Object.assign({ year: y, label: seasonLabelOf(M, y), current: y === +M.season.year }, H[y] || {}));
+  }
+  const seasonLabelOf = (M, y) => /^(usa|nor|swe|irl|arg|mex)\./.test(M.slug) || M.national ? String(y) : `${y}/${String(y + 1).slice(2)}`;
+
+  // ---- 플레이오프 대진표: 라운드(16강·8강…)별로 두 팀 묶기, 1·2차전 합산 ----
+  function roundIdx(slug, title) {
+    const s = (slug + " " + title).toLowerCase();
+    if (/league|group|regular|qualif/.test(s) && !/playoff/.test(s)) return -1;
+    if (/third/.test(s)) return -1;
+    if (/semi/.test(s)) return 4; if (/quarter/.test(s)) return 3; if (/16/.test(s)) return 2; if (/32/.test(s)) return 1;
+    if (/playoff|knockout/.test(s)) return 0; if (/final/.test(s)) return 5;
+    return -1;
+  }
+  const ROUND_KO = ["플레이오프", "32강", "16강", "8강", "4강", "결승"];
+  function bracketOf(evs) {
+    const rounds = {};
+    for (const f of evs) {
+      const ri = roundIdx(f.round, f.series); if (ri < 0 || !f.home.id || !f.away.id) continue;
+      const key = [f.home.id, f.away.id].sort().join("-");
+      const R = rounds[ri] || (rounds[ri] = {}), tie = R[key] || (R[key] = { teams: [f.home.id, f.away.id].sort(), info: {}, legs: [], agg: {}, so: {} });
+      tie.info[f.home.id] = { name: f.home.name, short: f.home.short, logo: f.home.logo }; tie.info[f.away.id] = { name: f.away.name, short: f.away.short, logo: f.away.logo };
+      tie.legs.push(f);
+    }
+    const cols = [];
+    for (const ri of Object.keys(rounds).map(Number).sort((a, b) => a - b)) {
+      const ties = Object.values(rounds[ri]).map(t => {
+        t.legs.sort((a, b) => (a.dateUtc || "").localeCompare(b.dateUtc || ""));
+        let done = t.legs.length > 0;
+        for (const id of t.teams) t.agg[id] = 0;
+        for (const f of t.legs) { if (f.status !== "FT") { done = false; if (f.status === "PRE") continue; }
+          for (const s of [f.home, f.away]) if (s.score != null) t.agg[s.id] += s.score;
+          for (const s of [f.home, f.away]) if (s.so != null) t.so[s.id] = s.so; }
+        const last = t.legs[t.legs.length - 1];
+        if (done && last) {
+          const [a, b] = t.teams;
+          t.winner = t.agg[a] > t.agg[b] ? a : t.agg[b] > t.agg[a] ? b : (last.home.winner ? last.home.id : last.away.winner ? last.away.id : (t.so[a] ?? -1) > (t.so[b] ?? -1) ? a : b);
+        }
+        t.ended = done; t.first = (t.legs[0] || {}).dateUtc || "";
+        return t;
+      });
+      cols.push({ ri, name: ROUND_KO[ri], ties });
+    }
+    // 다음 라운드 순서에 맞춰 앞 라운드 순서 정렬 (대진표처럼 위아래가 이어지게)
+    for (let c = cols.length - 2; c >= 0; c--) {
+      const next = cols[c + 1].ties, order = [];
+      for (const nt of next) for (const id of nt.teams) { const t = cols[c].ties.find(x => x.teams.includes(id)); if (t && !order.includes(t)) order.push(t); }
+      cols[c].ties = order.concat(cols[c].ties.filter(t => !order.includes(t)).sort((a, b) => a.first.localeCompare(b.first)));
+    }
+    if (cols.length) cols[cols.length - 1].ties.sort((a, b) => a.first.localeCompare(b.first));
+    // 다음 라운드에 나온 팀이 진출 팀 (합산 동점·승부차기 정보가 없을 때도 맞게)
+    for (let c = 0; c < cols.length - 1; c++) {
+      const nextIds = new Set(cols[c + 1].ties.flatMap(t => t.teams));
+      for (const t of cols[c].ties) { const up = t.teams.filter(id => nextIds.has(id)); if (up.length === 1) { t.winner = up[0]; t.ended = true; } }
+    }
+    return cols;
+  }
+
+  // ---- 리그 이적: 리그 팀이 보내거나 받은 이적 (이번 시즌 여름 창부터) ----
+  async function leagueTransfers(id, M) {
+    const [T, R, teams] = await Promise.all([transfersData(5000), remoteData(3000), leagueTeams(id)]);
+    const tset = new Set(teams.map(t => String(t.id)));
+    const esOf = k => { k = String(k || ""); if (k[0] === "e") return k.slice(1); if (/^\d+$/.test(k)) { const e = (R.teams || {})[k]; return e ? String(e) : ""; } return ""; };
+    const from = `${+M.season.year - (/^(usa|nor|swe|irl|arg|mex)\./.test(M.slug) ? 1 : 0)}-05-15`;
+    const rows = [];
+    for (const [pid, list] of Object.entries(T.p || {})) for (const r of list) {
+      if (r[0] < from || r[1] === "ret") continue;
+      const fe = esOf(r[3]), te = esOf(r[4]);
+      if (!tset.has(fe) && !tset.has(te)) continue;
+      rows.push({ pid, date: r[0], kind: r[1], fee: r[2] || null, label: TR_LABEL[r[1]] || "", from: trClub(r[3], T, R), to: trClub(r[4], T, R), inLg: tset.has(te), outLg: tset.has(fe), value: (T.val || {})[pid] || null });
+    }
+    rows.sort((a, b) => b.date.localeCompare(a.date) || (b.fee || 0) - (a.fee || 0));
+    // 선수 이름: 리그 명단 -> EA 표 -> ESPN (모르는 선수 60명까지)
+    const sq = await leagueSquads(id).catch(() => []), ix = await eaIndex(3000), names = {};
+    for (const p of sq) names[p.id] = p.name;
+    const miss = [];
+    for (const r of rows) { if (!names[r.pid]) { const e = ix ? ixGet(ix, r.pid) : null; if (e) names[r.pid] = e.name; else miss.push(r.pid); } }
+    await limitAll([...new Set(miss)].slice(0, 60), 5, async pid => { try { const d = await esJson(`${ESPN_WEB}athletes/${pid}`, 7 * 24 * 3600); names[pid] = (d.athlete || {}).displayName || ""; } catch (e) {} });
+    for (const r of rows) { r.name = names[r.pid] || ""; r.img = ES_PLAYER_IMG(r.pid); }
+    return { transfers: rows.filter(r => r.name), since: from };
+  }
+
+  // ---- 이번 주의 팀 (FutScout 점수): 화~월(PT) 한 주의 끝난 경기 기록으로 포지션별 최고 선수 ----
+  //  점수 = 6.0 + 골(공격수 1.0 / 미드필더 1.2 / 수비·GK 1.5) + 도움 0.8 + 유효 슈팅 0.2 + 선방 0.3 (GK)
+  //         + 무실점(선발: GK 1.0 / 수비 0.8 / 미드 0.3) - 실점 0.25 (GK·수비) + 승리 0.3 / 패배 -0.2
+  //         - 경고 0.3 / 퇴장 1.5 / 자책골 1.0 + (얻은 파울 - 한 파울) x 0.05, 교체 출전 -0.3, 3~10 사이
+  const weekStartOf = iso => { const d = new Date(ptDateOf(iso) + "T12:00:00Z"); const back = (d.getUTCDay() + 5) % 7; d.setUTCDate(d.getUTCDate() - back); return d.toISOString().slice(0, 10); };   // 화요일 시작
+  const posGroup = ab => { ab = String(ab || "").toUpperCase(); if (ab === "G" || ab === "GK") return "G"; if (/^(CD|CB|LB|RB|LWB|RWB|D|SW)/.test(ab)) return "D"; if (/^(F|ST|CF|LW|RW|RF|LF)/.test(ab)) return "F"; return "M"; };
+  function fsScore(st, grp, starter, cs, won, lost) {
+    const v = k => +(st[k] || 0);
+    let s = 6.0 + v("totalGoals") * (grp === "F" ? 1.0 : grp === "M" ? 1.2 : 1.5) + v("goalAssists") * 0.8 + v("shotsOnTarget") * 0.2;
+    if (grp === "G") s += v("saves") * 0.3;
+    if (starter && cs) s += grp === "G" ? 1.0 : grp === "D" ? 0.8 : grp === "M" ? 0.3 : 0;
+    if (grp === "G" || grp === "D") s -= v("goalsConceded") * 0.25;
+    if (won) s += 0.3; if (lost) s -= 0.2;
+    s -= v("yellowCards") * 0.3 + v("redCards") * 1.5 + v("ownGoals") * 1.0;
+    s += (v("foulsSuffered") - v("foulsCommitted")) * 0.05;
+    if (!starter) s -= 0.3;
+    return Math.max(3, Math.min(10, Math.round(s * 10) / 10));
+  }
+  async function leagueTotw(id, week) {
+    const evs = await leagueEvents(id);
+    const weeks = [...new Set(evs.filter(f => f.status === "FT").map(f => weekStartOf(f.dateUtc)))].sort().reverse();
+    if (!weeks.length) return { weeks: [], week: "", team: [], players: [] };
+    const wk = weeks.includes(week) ? week : weeks[0];
+    const games = evs.filter(f => f.status === "FT" && weekStartOf(f.dateUtc) === wk);
+    const allDone = !evs.some(f => f.status !== "FT" && f.status !== "CANC" && weekStartOf(f.dateUtc || "9999") === wk);
+    const key = `lg_totw_${id}_${wk}`, sv = Store.get(key, null);
+    if (sv && sv.n === games.length && (sv.done || now() - sv.t < 1800)) return Object.assign({ weeks, week: wk }, sv.v);
+    const [ix, sq] = await Promise.all([eaIndex(3000), leagueSquads(id).catch(() => [])]);
+    const posOf = {}; for (const p of sq) posOf[p.id] = p.pos;
+    const players = [];
+    await limitAll(games, 4, async f => {
+      const s = await esJson(`${ESPN}${(LEAGUE_BY_ID[id] || {}).espn}/summary?event=${f.id}`, 24 * 3600);
+      const score = {}; for (const t of [f.home, f.away]) score[t.id] = t.score;
+      for (const ro of s.rosters || []) {
+        const tid = String((ro.team || {}).id || ""), opp = tid === f.home.id ? f.away : f.home, me = tid === f.home.id ? f.home : f.away;
+        for (const p of ro.roster || []) {
+          if (!p.starter && !p.subbedIn) continue;
+          const st = {}; for (const x of p.stats || []) st[x.name] = x.value;
+          const a = p.athlete || {}, pid = String(a.id || ""), ab = (p.position || {}).abbreviation || posOf[pid] || "";
+          const ea = ix ? ixGet(ix, pid) : null;
+          const grp = ea ? posGroup(ea.isGK ? "G" : ({ CB: "D", LB: "D", RB: "D", LWB: "D", RWB: "D", ST: "F", CF: "F", LW: "F", RW: "F" }[ea.pos] || "M")) : posGroup(ab);
+          const sc = fsScore(st, grp, !!p.starter, opp.score === 0, me.score > opp.score, me.score < opp.score);
+          players.push({ id: pid, name: a.displayName || "", short: a.shortName || "", grp, pos: ab, teamId: tid, team: me.short || me.name, teamLogo: me.logo, score: sc,
+            g: +st.totalGoals || 0, a: +st.goalAssists || 0, sv: +st.saves || 0, cs: opp.score === 0 && !!p.starter, match: f.id, vs: opp.short || opp.name, ea: ea ? eaLite(ea) : null });
+        }
+      }
+    });
+    players.sort((a, b) => b.score - a.score || b.g - a.g);
+    // 4-3-3: GK 1, 수비 4, 미드 3, 공격 3 (그 포지션 선수가 모자라면 남은 최고 점수 선수로)
+    const need = { G: 1, D: 4, M: 3, F: 3 }, team = [], used = new Set();
+    for (const g of ["G", "D", "M", "F"]) for (const p of players) { if (team.filter(x => x.slot === g).length >= need[g]) break; if (p.grp === g && !used.has(p.id)) { used.add(p.id); team.push(Object.assign({ slot: g }, p)); } }
+    for (const g of ["D", "M", "F"]) while (team.filter(x => x.slot === g).length < need[g]) { const p = players.find(x => !used.has(x.id) && x.grp !== "G"); if (!p) break; used.add(p.id); team.push(Object.assign({ slot: g }, p)); }
+    const v = { team, players: players.slice(0, 40), games: games.length };
+    Store.set(key, { t: now(), n: games.length, done: allDone, v });
+    return Object.assign({ weeks, week: wk }, v);
+  }
+
+  // ------------------------------------------------------------------
   // PC 서버와 같은 API 경로를 앱 안에서 처리
   // ------------------------------------------------------------------
   async function handle(path, opts) {
@@ -2037,6 +2356,8 @@
         await wikiPhotos(L); const o = {}; for (const x of L) o[x.name] = x.wpImg || ""; return o; }
       case "/api/team_fx": return await teamFixturesSeason(q.id, q.season);
       case "/api/leaders": return await leadersFor(q.league || "");
+      case "/api/league": return await leagueFull(q.id || "47", q.tab || "table", q);
+      case "/api/league_warm": { await leagueSquads(q.id || "47"); return { ok: true }; }
       case "/api/former": return await formerClubs(q.home || "", q.away || "", (q.hp || "").split(",").filter(Boolean), (q.ap || "").split(",").filter(Boolean));
       case "/api/standings": return await standings(q.league || "47", q.season || null);
       case "/api/match": return await matchDetail(q.id, q.fast === "1", q.league || "");
