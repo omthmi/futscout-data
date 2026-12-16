@@ -60,6 +60,8 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lg-star{margin-left:auto;flex-shrink:0;background:#ffffff26;color:inherit;border-radius:999px;padding:6px 12px;font-weight:800;font-size:12.5px}
 .lg-star.on{background:#fde047;color:#111827}
 .lg-sel{min-width:180px;font-weight:800}
+.lg-sort{font-size:11px;font-weight:800;color:var(--faint);line-height:1.2;background:none;cursor:pointer;padding:0}.lg-sort.on{color:var(--text)}.lg-sort:disabled{opacity:.4;cursor:default}
+.lg-dim b{color:#9ca3af;font-weight:700}
 .lg-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .lg-chips button{padding:5px 11px;border-radius:999px;background:#f3f4f6;font-size:12.5px;font-weight:700;color:var(--muted)}
 .lg-chips button.on{background:#111827;color:#fff}
@@ -138,7 +140,7 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lm-go img{width:24px;height:24px;object-fit:contain;flex-shrink:0}
 .lm-c{color:#9ca3af;font-size:11px;font-weight:500;margin-left:6px}
 .lm-star{font-size:19px;padding:6px 12px;color:#d1d5db}.lm-star.on{color:#f59e0b}
-@media (max-width:720px){ .lg-tr{grid-template-columns:38px minmax(0,1fr) 78px} .lg-mv{grid-column:2/4;order:3} .lg-c{width:52px;font-size:12px} .bk-col{min-width:180px} }
+@media (max-width:720px){ .lg-n5{gap:2px} .lg-n5 img{width:21px;height:21px;padding:1px;border-radius:5px} .lg-tr{grid-template-columns:38px minmax(0,1fr) 78px} .lg-mv{grid-column:2/4;order:3} .lg-c{width:52px;font-size:12px} .bk-col{min-width:180px} }
 .tblbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .tblbar .seg2{margin-bottom:0}
 .tblsel{border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12.5px;font-weight:700;background:#fff;color:var(--text);max-width:100%}
@@ -2291,16 +2293,21 @@ function lgSchedHtml(d) {
     const rem = evs.filter(f => f.status === "PRE" && (f.home.id === t.id || f.away.id === t.id));
     const opp = rem.map(f => { const o = f.home.id === t.id ? f.away : f.home; return Object.assign({ home: f.home.id === t.id, r: (by[o.id] || {}).rank || 0, pw: (by[o.id] || {}).eapow || 0 }, o); }).filter(o => by[o.id]);
     const n5 = opp.slice(0, 5);
-    return Object.assign({}, t, { opp, next5: n5, pw5: avg(n5.map(o => o.pw).filter(Boolean)), pwAll: avg(opp.map(o => o.pw).filter(Boolean)), r5: avg(n5.map(o => o.r).filter(Boolean)) });
+    return Object.assign({}, t, { opp, next5: n5, pw5: avg(n5.map(o => o.pw).filter(Boolean)), pwAll: avg(opp.map(o => o.pw).filter(Boolean)), r5: avg(n5.map(o => o.r).filter(Boolean)), rAll: avg(opp.map(o => o.r).filter(Boolean)) });
   }).filter(t => t.opp.length);
   if (!rows.length) return `<div class="box center faint">남은 리그 경기가 없어요.</div>`;
-  const useEa = rows.some(t => t.pw5);
-  rows.sort((a, b) => useEa ? b.pw5 - a.pw5 : a.r5 - b.r5);
-  const col = o => useEa ? (o.pw >= hi ? "#fecaca" : o.pw >= lo ? "#fde68a" : "#bbf7d0") : "#f3f4f6";
-  return `<div class="box pad"><div class="lg-row lg-hd"><span style="flex:1">팀 (어려운 순)</span><span>다음 5경기</span><span class="lg-c">상대 평균 능력치</span></div>
+  if (S.lsched == null) { try { S.lsched = localStorage.getItem("fs_lsched") || "pw"; } catch (e) { S.lsched = "pw"; } }
+  // 두 칸: '상대 평균 능력치'(높을수록 어려움) · '상대 평균 순위'(작을수록 어려움). 헤더를 누르면 그 기준으로 정렬·로고 색
+  const hasEa = rows.some(t => t.pw5), mode = hasEa ? (S.lsched || "pw") : "rank", ea = mode === "pw";
+  const n = Object.keys(by).length || 20;
+  rows.sort((a, b) => ea ? b.pw5 - a.pw5 : a.r5 - b.r5);
+  const col = o => ea ? (o.pw >= hi ? "#fecaca" : o.pw >= lo ? "#fde68a" : "#bbf7d0") : (o.r && o.r <= n / 3 ? "#fecaca" : o.r && o.r <= n * 2 / 3 ? "#fde68a" : "#bbf7d0");
+  const hd = (k, l) => `<button class="lg-c lg-sort ${mode === k ? "on" : ""}" data-act="lsched" data-k="${k}" ${k === "pw" && !hasEa ? "disabled" : ""}>${l}${mode === k ? " ▼" : ""}</button>`;
+  return `<div class="box pad"><div class="lg-row lg-hd"><span style="flex:1">팀 (어려운 순)</span><span class="lg-n5h">다음 5경기</span>${hd("pw", "상대 평균<br>능력치")}${hd("rank", "상대 평균<br>순위")}</div>
     ${rows.map(t => `<div class="lg-row">${lgTeamCell(t)}<span class="lg-n5">${t.next5.map(o => `<img src="${esc(o.logo)}" title="${esc(o.name)} (능력치 ${o.pw ? o.pw.toFixed(1) : "-"}, ${o.r}위)${o.home ? " 홈" : " 원정"}" style="background:${col(o)}" data-act="team" data-t="${esc(o.id)}"/>`).join("")}</span>
-      <span class="lg-c"><b>${t.pw5 ? t.pw5.toFixed(1) : "-"}</b><div class="faint" style="font-size:10.5px">남은 ${t.opp.length}경기 ${t.pwAll ? t.pwAll.toFixed(1) : "-"}</div><div class="faint" style="font-size:10.5px">평균 ${t.r5.toFixed(1)}위</div></span></div>`).join("")}
-    <div class="faint" style="font-size:11px;margin-top:8px">상대 평균 능력치 = 상대 팀 EA 능력치 상위 11명 평균. 빨강 = 리그 상위 1/3 전력, 노랑 = 중간, 초록 = 하위 1/3 전력 상대. 위에 있을수록 다음 5경기가 어려워요. 작은 글씨는 남은 전체 경기 평균과 상대 평균 순위예요.</div></div>`;
+      <span class="lg-c ${ea ? "" : "lg-dim"}"><b>${t.pw5 ? t.pw5.toFixed(1) : "-"}</b><div class="faint" style="font-size:10.5px">전체 ${t.pwAll ? t.pwAll.toFixed(1) : "-"}</div></span>
+      <span class="lg-c ${ea ? "lg-dim" : ""}"><b>${t.r5 ? t.r5.toFixed(1) : "-"}</b><div class="faint" style="font-size:10.5px">전체 ${t.rAll ? t.rAll.toFixed(1) : "-"}</div></span></div>`).join("")}
+    <div class="faint" style="font-size:11px;margin-top:8px">큰 숫자는 다음 5경기, '전체'는 남은 경기 전체 평균이에요. 헤더를 누르면 그 기준으로 정렬하고, 로고 색도 그 기준(빨강 = 상위 1/3, 노랑 = 중간, 초록 = 하위 1/3 상대)으로 바뀌어요. 능력치 = 상대 팀 EA 상위 11명 평균, 순위 = 상대의 지금 순위.</div></div>`;
 }
 function lgSquadHtml(d) {
   const by = lgTeamAgg(d), P = d.players || [], M = S.lg.meta || {};
@@ -2382,7 +2389,25 @@ function renderTeam() {
   paintTabbed(`<div class="tm-hero" style="background:${esc(T.color)};color:${esc(T.fontColor || "#fff")}">
       <button class="bk" data-act="back">‹ 뒤로</button>
       <div class="top"><img src="${esc(T.logo)}" onerror="this.style.visibility='hidden'"/><div style="min-width:0"><div class="nm trunc">${esc(T.name)}</div>
-        <div class="sub">${esc(T.leagueName || "")}${T.country ? " · " + esc(T.country) : ""}</div></div></div>`, TTABS, tab, "ttab", body);
+        <div class="sub">${esc(T.leagueName || "")}${T.country ? " · " + esc(T.country) : ""}</div></div>${teamOvrBadge(d)}</div>`, TTABS, tab, "ttab", body);
+  const ov = teamOvr(d);
+  if (ov != null && T.leagueId && d._ovrRank === undefined) {
+    d._ovrRank = null;
+    api(`/api/team_ovr_rank?league=${T.leagueId}&team=${T.id}&mine=${ov.toFixed(3)}`, {}, 20000).then(r => {
+      if (r && r.rank && r.n > 1 && S.team === d) { d._ovrRank = r; $("#main")._hero = null; renderTeam(); }
+    }).catch(() => {});
+  }
+}
+// 팀 능력치 = 스쿼드 EA 능력치 상위 11명 평균 (리그 페이지 'EA 전력'과 같은 계산)
+function teamOvr(d) {
+  const o = []; for (const g of d.squad || []) for (const m of g.members || []) if (m.ea && m.ea.ovr) o.push(m.ea.ovr);
+  if (o.length < 8) return null;
+  const top = o.sort((a, b) => b - a).slice(0, 11);
+  return top.reduce((a, b) => a + b, 0) / top.length;
+}
+function teamOvrBadge(d) {
+  const v = teamOvr(d); if (v == null) return "";
+  return `<button data-act="ttab" data-t="squad" title="스쿼드 EA 능력치 상위 11명 평균" style="margin-left:auto;flex-shrink:0;text-align:center;color:inherit;font-family:inherit"><span class="ovr-s ${ovrCls(Math.round(v))}" style="font-size:19px;width:56px;height:40px;font-family:inherit">${v.toFixed(1)}</span><div style="font-size:10.5px;margin-top:3px;opacity:.85">팀 능력치</div>${d._ovrRank ? `<div style="font-size:10.5px;font-weight:800;margin-top:1px">리그 ${d._ovrRank.rank}위<span style="opacity:.7;font-weight:600">/${d._ovrRank.n}</span></div>` : ""}</button>`;
 }
 function formTableHtml(d, hl, small, multi) {
   const groups = (d && d.groups) || [];
@@ -3036,6 +3061,7 @@ document.addEventListener("click", async e => {
   else if (a === "ltab") { if (S.lg) { if (t.dataset.t === "table") S.lgSeason = null; history.replaceState(null, "", `#/league/${S.lg.id}/${t.dataset.t}`); _routedHash = location.hash; showLeague(S.lg.id, t.dataset.t); } }
   else if (a === "lgfollow") { const id = t.dataset.l; S.hiddenLg.has(id) ? S.hiddenLg.delete(id) : S.hiddenLg.add(id); saveLgFilter(); $("#main")._hero = null; renderLeague(); if (S.ltab === "table" && S.tableData) { renderLeagueTable(); if (S.leaders) loadLeaders(S.lg.id); } }
   else if (a === "lgretry") { if (S.lg) { delete S.lg.data[S.ltab]; showLeague(S.lg.id, S.ltab); } }
+  else if (a === "lsched") { S.lsched = t.dataset.k; try { localStorage.setItem("fs_lsched", S.lsched); } catch (e) {} renderLeague(); }
   else if (a === "lgmm") { S.lgMm = t.dataset.k; renderLeague(); }
   else if (a === "lpcat") { S.lpcat = t.dataset.k; renderLeague(); }
   else if (a === "ltcat") { S.ltcat = t.dataset.k; renderLeague(); }
