@@ -1,12 +1,11 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<base href="https://appassets.androidplatform.net/assets/www/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#ffffff" />
 <title>FutScout · EA FC 27 라인업</title>
-<link rel="icon" href="app_icon.ico" />
+<link rel="icon" href="/app_icon.ico" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet" />
 <style>
@@ -61,6 +60,8 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lg-star{margin-left:auto;flex-shrink:0;background:#ffffff26;color:inherit;border-radius:999px;padding:6px 12px;font-weight:800;font-size:12.5px}
 .lg-star.on{background:#fde047;color:#111827}
 .lg-sel{min-width:180px;font-weight:800}
+.lg-sort{font-size:11px;font-weight:800;color:var(--faint);line-height:1.2;background:none;cursor:pointer;padding:0}.lg-sort.on{color:var(--text)}.lg-sort:disabled{opacity:.4;cursor:default}
+.lg-dim b{color:#9ca3af;font-weight:700}
 .lg-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .lg-chips button{padding:5px 11px;border-radius:999px;background:#f3f4f6;font-size:12.5px;font-weight:700;color:var(--muted)}
 .lg-chips button.on{background:#111827;color:#fff}
@@ -139,7 +140,7 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lm-go img{width:24px;height:24px;object-fit:contain;flex-shrink:0}
 .lm-c{color:#9ca3af;font-size:11px;font-weight:500;margin-left:6px}
 .lm-star{font-size:19px;padding:6px 12px;color:#d1d5db}.lm-star.on{color:#f59e0b}
-@media (max-width:720px){ .lg-tr{grid-template-columns:38px minmax(0,1fr) 78px} .lg-mv{grid-column:2/4;order:3} .lg-c{width:52px;font-size:12px} .bk-col{min-width:180px} }
+@media (max-width:720px){ .lg-n5{gap:2px} .lg-n5 img{width:21px;height:21px;padding:1px;border-radius:5px} .lg-tr{grid-template-columns:38px minmax(0,1fr) 78px} .lg-mv{grid-column:2/4;order:3} .lg-c{width:52px;font-size:12px} .bk-col{min-width:180px} }
 .tblbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .tblbar .seg2{margin-bottom:0}
 .tblsel{border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12.5px;font-weight:700;background:#fff;color:var(--text);max-width:100%}
@@ -743,9 +744,6 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 95, "version": "3.0.39", "live": true, "platform": "android"};</script>
-<script src="/live/engine_data.js"></script>
-<script src="/live/engine.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -1010,21 +1008,25 @@ function toggleNospoil() {
 }
 // ---- 탭 좌우 스와이프(폰): 경기(이벤트/라인업/전적/순위)·팀·선수 탭 ----
 (function () {
-  let sx = 0, sy = 0, st = 0, ok = false;
+  let sx = 0, sy = 0, st = 0, ok = false, edgeL = true, edgeR = true;
   const scrollsX = el => { for (; el && el !== document.body; el = el.parentElement) {
-    if (el.scrollWidth > el.clientWidth + 4) { const ox = getComputedStyle(el).overflowX; if (ox === "auto" || ox === "scroll") return true; } } return false; };
+    if (el.scrollWidth > el.clientWidth + 4) { const ox = getComputedStyle(el).overflowX; if (ox === "auto" || ox === "scroll") return el; } } return null; };
   const bar = () => S.view === "match" ? (isV() ? $("#main .mtabs") : null) : (S.view === "team" || S.view === "player" || S.view === "coach" || S.view === "league") ? $("#main .tm-tabs") : null;
   document.addEventListener("touchstart", e => {
     ok = false;
     if (e.touches.length !== 1 || !$("#ovl").classList.contains("hidden")) return;
     const t = e.target;
-    if (t.closest("header,input,select,textarea,#pdock,#pmini,.mtabs,.tm-tabs,.dtabs") || scrollsX(t) || !bar()) return;
+    if (t.closest("header,input,select,textarea,#pdock,#pmini,.mtabs,.tm-tabs,.dtabs") || !bar()) return;
+    // 옆으로 스크롤되는 칸(대진표 등) 안: 이미 끝에 닿아 있을 때 그쪽으로 밀면 옆 탭으로
+    const sc = scrollsX(t);
+    edgeL = !sc || sc.scrollLeft <= 2; edgeR = !sc || sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 2;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); ok = true;
   }, { passive: true });
   document.addEventListener("touchend", e => {
     if (!ok) return; ok = false;
     const c = e.changedTouches[0], dx = c.clientX - sx, dy = c.clientY - sy;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - st > 800) return;
+    if ((dx < 0 && !edgeR) || (dx > 0 && !edgeL)) return;   // 스크롤 칸이 아직 끝이 아니면 그 칸만 스크롤
     const b = bar(); if (!b) return;
     const btns = [...b.querySelectorAll("button")], i = btns.findIndex(x => x.classList.contains("on"));
     const nb = btns[i + (dx < 0 ? 1 : -1)];
@@ -2281,20 +2283,31 @@ function lgValueHtml(d) {
     <div class="faint" style="font-size:11px;margin-top:8px">FutScout 가치 (EA 능력치·나이·포지션·리그·최근 이적료로 계산). 승점 1점당 가치가 낮을수록 가성비가 좋은 팀이에요.</div></div>`;
 }
 function lgSchedHtml(d) {
+  // 남은 일정 난이도: 상대 팀 평균 능력치(EA 상위 11명 평균)로 계산. 상대 평균 순위는 참고로 작게
   const by = lgTeamAgg(d), evs = d.events || [];
-  const rankOf = id => (by[id] || {}).rank || 0, n = Object.keys(by).length || 20;
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const pws = Object.values(by).map(t => t.eapow).filter(Boolean).sort((a, b) => a - b);
+  const q = f => pws.length ? pws[Math.min(pws.length - 1, Math.floor(pws.length * f))] : 0;
+  const hi = q(2 / 3), lo = q(1 / 3);
   const rows = Object.values(by).map(t => {
     const rem = evs.filter(f => f.status === "PRE" && (f.home.id === t.id || f.away.id === t.id));
-    const opp = rem.map(f => { const o = f.home.id === t.id ? f.away : f.home; return Object.assign({ home: f.home.id === t.id, r: rankOf(o.id), pw: (by[o.id] || {}).eapow || 0 }, o); }).filter(o => by[o.id]);
-    const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
-    return Object.assign({}, t, { opp, next5: opp.slice(0, 5), r5: avg(opp.slice(0, 5).map(o => o.r).filter(Boolean)), rAll: avg(opp.map(o => o.r).filter(Boolean)), pw5: avg(opp.slice(0, 5).map(o => o.pw).filter(Boolean)) });
-  }).filter(t => t.opp.length).sort((a, b) => a.r5 - b.r5);
+    const opp = rem.map(f => { const o = f.home.id === t.id ? f.away : f.home; return Object.assign({ home: f.home.id === t.id, r: (by[o.id] || {}).rank || 0, pw: (by[o.id] || {}).eapow || 0 }, o); }).filter(o => by[o.id]);
+    const n5 = opp.slice(0, 5);
+    return Object.assign({}, t, { opp, next5: n5, pw5: avg(n5.map(o => o.pw).filter(Boolean)), pwAll: avg(opp.map(o => o.pw).filter(Boolean)), r5: avg(n5.map(o => o.r).filter(Boolean)), rAll: avg(opp.map(o => o.r).filter(Boolean)) });
+  }).filter(t => t.opp.length);
   if (!rows.length) return `<div class="box center faint">남은 리그 경기가 없어요.</div>`;
-  const col = r => r <= n / 3 ? "#fecaca" : r <= n * 2 / 3 ? "#fde68a" : "#bbf7d0";
-  return `<div class="box pad"><div class="lg-row lg-hd"><span style="flex:1">팀 (어려운 순)</span><span>다음 5경기</span><span class="lg-c">상대 평균 순위</span></div>
-    ${rows.map(t => `<div class="lg-row">${lgTeamCell(t)}<span class="lg-n5">${t.next5.map(o => `<img src="${esc(o.logo)}" title="${esc(o.name)} (${o.r}위)${o.home ? " 홈" : " 원정"}" style="background:${col(o.r)}" data-act="team" data-t="${esc(o.id)}"/>`).join("")}</span>
-      <span class="lg-c"><b>${t.r5.toFixed(1)}</b><div class="faint" style="font-size:10.5px">남은 ${t.opp.length}경기 ${t.rAll.toFixed(1)}</div></span></div>`).join("")}
-    <div class="faint" style="font-size:11px;margin-top:8px">상대의 지금 순위로 계산. 빨강 = 상위권, 노랑 = 중위권, 초록 = 하위권 상대. 위에 있을수록 다음 5경기가 어려워요.</div></div>`;
+  if (S.lsched == null) { try { S.lsched = localStorage.getItem("fs_lsched") || "pw"; } catch (e) { S.lsched = "pw"; } }
+  // 두 칸: '상대 평균 능력치'(높을수록 어려움) · '상대 평균 순위'(작을수록 어려움). 헤더를 누르면 그 기준으로 정렬·로고 색
+  const hasEa = rows.some(t => t.pw5), mode = hasEa ? (S.lsched || "pw") : "rank", ea = mode === "pw";
+  const n = Object.keys(by).length || 20;
+  rows.sort((a, b) => ea ? b.pw5 - a.pw5 : a.r5 - b.r5);
+  const col = o => ea ? (o.pw >= hi ? "#fecaca" : o.pw >= lo ? "#fde68a" : "#bbf7d0") : (o.r && o.r <= n / 3 ? "#fecaca" : o.r && o.r <= n * 2 / 3 ? "#fde68a" : "#bbf7d0");
+  const hd = (k, l) => `<button class="lg-c lg-sort ${mode === k ? "on" : ""}" data-act="lsched" data-k="${k}" ${k === "pw" && !hasEa ? "disabled" : ""}>${l}${mode === k ? " ▼" : ""}</button>`;
+  return `<div class="box pad"><div class="lg-row lg-hd"><span style="flex:1">팀 (어려운 순)</span><span class="lg-n5h">다음 5경기</span>${hd("pw", "상대 평균<br>능력치")}${hd("rank", "상대 평균<br>순위")}</div>
+    ${rows.map(t => `<div class="lg-row">${lgTeamCell(t)}<span class="lg-n5">${t.next5.map(o => `<img src="${esc(o.logo)}" title="${esc(o.name)} (능력치 ${o.pw ? o.pw.toFixed(1) : "-"}, ${o.r}위)${o.home ? " 홈" : " 원정"}" style="background:${col(o)}" data-act="team" data-t="${esc(o.id)}"/>`).join("")}</span>
+      <span class="lg-c ${ea ? "" : "lg-dim"}"><b>${t.pw5 ? t.pw5.toFixed(1) : "-"}</b><div class="faint" style="font-size:10.5px">전체 ${t.pwAll ? t.pwAll.toFixed(1) : "-"}</div></span>
+      <span class="lg-c ${ea ? "lg-dim" : ""}"><b>${t.r5 ? t.r5.toFixed(1) : "-"}</b><div class="faint" style="font-size:10.5px">전체 ${t.rAll ? t.rAll.toFixed(1) : "-"}</div></span></div>`).join("")}
+    <div class="faint" style="font-size:11px;margin-top:8px">큰 숫자는 다음 5경기, '전체'는 남은 경기 전체 평균이에요. 헤더를 누르면 그 기준으로 정렬하고, 로고 색도 그 기준(빨강 = 상위 1/3, 노랑 = 중간, 초록 = 하위 1/3 상대)으로 바뀌어요. 능력치 = 상대 팀 EA 상위 11명 평균, 순위 = 상대의 지금 순위.</div></div>`;
 }
 function lgSquadHtml(d) {
   const by = lgTeamAgg(d), P = d.players || [], M = S.lg.meta || {};
@@ -3030,6 +3043,7 @@ document.addEventListener("click", async e => {
   else if (a === "ltab") { if (S.lg) { if (t.dataset.t === "table") S.lgSeason = null; history.replaceState(null, "", `#/league/${S.lg.id}/${t.dataset.t}`); _routedHash = location.hash; showLeague(S.lg.id, t.dataset.t); } }
   else if (a === "lgfollow") { const id = t.dataset.l; S.hiddenLg.has(id) ? S.hiddenLg.delete(id) : S.hiddenLg.add(id); saveLgFilter(); $("#main")._hero = null; renderLeague(); if (S.ltab === "table" && S.tableData) { renderLeagueTable(); if (S.leaders) loadLeaders(S.lg.id); } }
   else if (a === "lgretry") { if (S.lg) { delete S.lg.data[S.ltab]; showLeague(S.lg.id, S.ltab); } }
+  else if (a === "lsched") { S.lsched = t.dataset.k; try { localStorage.setItem("fs_lsched", S.lsched); } catch (e) {} renderLeague(); }
   else if (a === "lgmm") { S.lgMm = t.dataset.k; renderLeague(); }
   else if (a === "lpcat") { S.lpcat = t.dataset.k; renderLeague(); }
   else if (a === "ltcat") { S.ltcat = t.dataset.k; renderLeague(); }
