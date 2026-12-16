@@ -108,11 +108,27 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lm .lm-q{width:100%;padding:11px 14px;border-radius:12px;border:1px solid #e5e7eb;background:#fff;color:var(--text);font-size:14px;margin-bottom:6px;outline:none}
 .lm .lm-q:focus{border-color:#9ca3af}
 .lg-sclub{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;line-height:1.25;min-width:0}
-.lg-sclub span{min-width:0;overflow-wrap:anywhere}
+.lg-sclub span{min-width:0;overflow-wrap:break-word;word-break:normal;hyphens:none}
 .lg-sclub img{width:20px;height:20px;object-fit:contain;flex-shrink:0}
 .lg-sclub.r{justify-content:flex-end;text-align:right}
-.lg-season>span{min-width:0}
-@media (max-width:720px){ .lg-season b:first-child,.lg-season+.faint{font-size:12.5px} .lg-season>b:first-child{width:52px!important} .lg-smid{width:62px} .lg-smid b{font-size:13.5px} .lg-sclub{font-size:12px;gap:4px} .lg-sclub img{width:18px;height:18px} }
+.lg-season{padding:8px 2px 10px;border-top:1px solid #f3f4f6;cursor:pointer}
+.lg-sy{font-size:11.5px;font-weight:800;color:var(--faint);margin-bottom:2px}
+.lg-seasons .lg-season{padding:10px 2px 8px}
+@media (min-width:721px){ .lg-seasons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .lg-seasons .lg-season{border:1px solid #eef0f3;border-radius:14px;padding:12px 16px 10px;border-top:1px solid #eef0f3} }
+@media (min-width:1400px){ .lg-seasons{grid-template-columns:repeat(3,minmax(0,1fr))} }
+
+.lg-sy{display:flex;justify-content:space-between}
+.lg-sl{display:flex;align-items:center;gap:10px;padding:4px 0}
+.lg-sl img,.lg-sli{width:26px;height:26px;object-fit:contain;flex-shrink:0}
+.lg-sn{flex:1;min-width:0;line-height:1.2}.lg-sn div{font-size:14px;font-weight:600;color:#4b5563}.lg-sn span{font-size:11px;color:var(--faint)}
+.lg-sl.w .lg-sn div{font-weight:900;color:var(--text)}
+.lg-sv{font-size:16px;min-width:34px;text-align:right;color:#6b7280}.lg-sl.w .lg-sv{color:var(--text)}.lg-sv small{font-size:11px;color:var(--faint);font-weight:700}
+
+.lg-ss{display:grid;grid-template-columns:minmax(0,1fr) 78px minmax(0,1fr);align-items:center;gap:8px}
+.lg-ss.lg-hd{padding:0 2px 6px}
+.lg-ss>span{min-width:0}
+@media (max-width:720px){ .lg-smid{width:auto} .lg-ss{grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr);gap:6px} .lg-smid b{font-size:14px} .lg-sclub{font-size:13px;gap:5px} }
 .lg-smid{width:86px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--faint);line-height:1.3}.lg-smid b{font-size:15px;color:var(--text)}
 .lm-sec{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:13px;margin:14px 2px 6px;gap:8px;flex-wrap:wrap}
 .lm-mini{font-size:11.5px;padding:4px 10px;border-radius:999px;background:#fff;border:1px solid #e5e7eb;color:var(--text);font-weight:700}
@@ -2294,13 +2310,17 @@ function lgSquadHtml(d) {
 function lgSeasonsHtml(d) {
   const L = d.seasons || [];
   if (!L.length) return `<div class="box center faint">시즌 기록이 없어요.</div>`;
-  const tm = (t, right) => t ? `<span class="lg-sclub ${right ? "r" : ""}">${right ? "" : `<img src="${esc(t.logo || "")}" onerror="this.remove()"/>`}<span>${esc(t.name)}</span>${right ? `<img src="${esc(t.logo || "")}" onerror="this.remove()"/>` : ""}</span>` : `<span class="faint">-</span>`;
-  const mid = s => s.how === "final" && s.ws != null ? `<b class="spo">${s.ws} - ${s.ls}</b>${s.wso != null && s.ws === s.ls ? `<span class="spo">승부차기 ${s.wso}-${s.lso}</span>` : ""}<span>결승전</span>`
-    : s.pts && s.pts[0] != null ? `<b>${s.pts[0]} - ${s.pts[1] ?? "?"}</b><span>승점</span>` : "";
-  return `<div class="box pad"><div class="lg-row lg-hd"><span style="width:64px">시즌</span><span style="flex:1">🏆 우승</span><span class="lg-smid"></span><span style="flex:1;text-align:right">준우승</span></div>
-    ${L.map(s => `<div class="lg-row lg-season" data-act="lgseason" data-y="${s.year}"><b style="width:64px">${esc(s.label)}</b>
-      ${s.current ? `<span class="faint" style="flex:1;text-align:center">진행 중</span>` : `<span style="flex:1;min-width:0">${tm(s.w)}</span><span class="lg-smid">${mid(s)}</span><span style="flex:1;min-width:0;text-align:right">${tm(s.r, true)}</span>`}</div>`).join("")}
-    <div class="faint" style="font-size:11px;margin-top:8px">시즌 줄을 누르면 그 시즌 순위표로 가요. ${S.lg.meta && S.lg.meta.cup ? "대회는 결승전 결과 기준이에요." : "가운데 숫자는 우승·준우승 팀의 승점이에요."}</div></div>`;
+  // FotMob처럼: 시즌 아래 우승팀 한 줄, 준우승팀 한 줄. 오른쪽 끝에 결승 스코어(대회) 또는 승점(리그)
+  const line = (t, win, v, pk, spo) => `<div class="lg-sl ${win ? "w" : ""}">${t ? `<img src="${esc(t.logo || "")}" onerror="this.style.visibility='hidden'"/>` : "<span class='lg-sli'></span>"}
+      <div class="lg-sn"><div>${t ? esc(t.name) : "-"}</div><span>${win ? "우승" : "준우승"}</span></div>
+      <b class="lg-sv ${spo ? "spo" : ""}">${v == null ? "" : v}${pk != null ? `<small> (${pk})</small>` : ""}</b></div>`;
+  return `<div class="box pad"><div class="lg-seasons">${L.map(s => {
+    const fin = s.how === "final" && s.ws != null, pts = !fin && s.pts && s.pts[0] != null;
+    const pk = fin && s.wso != null && s.ws === s.ls;
+    const kind = fin ? "결승전" : pts ? "승점" : "";
+    return `<div class="lg-season" data-act="lgseason" data-y="${s.year}"><div class="lg-sy"><span>${esc(s.label)}</span><span>${s.current ? "" : kind}</span></div>
+      ${s.current ? `<div class="faint" style="padding:6px 0 2px">진행 중</div>` : !s.w ? `<div class="faint" style="padding:6px 0 2px">결과 정보 없음</div>` : `<div>${line(s.w, true, fin ? s.ws : pts ? s.pts[0] : null, pk ? s.wso : null, fin)}${line(s.r, false, fin ? s.ls : pts ? s.pts[1] : null, pk ? s.lso : null, fin)}</div>`}</div>`; }).join("")}</div>
+    <div class="faint" style="font-size:11px;margin-top:8px">시즌을 누르면 그 시즌 순위표로 가요. ${S.lg.meta && S.lg.meta.cup ? "대회는 결승전 결과 기준이고, 괄호는 승부차기예요." : "오른쪽 숫자는 승점이에요."}</div></div>`;
 }
 
 // ---- 리그 메뉴 (트로피 아이콘): 팔로잉(경기 목록에 보이는 리그) + 그 외 리그, 이름을 누르면 리그 페이지 ----
