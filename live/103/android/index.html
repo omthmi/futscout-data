@@ -68,7 +68,8 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lg-chips button.on{background:#111827;color:#fff}
 .lg-row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid #f3f4f6}
 .lg-row:first-child{border-top:0}
-.lg-hd{font-size:11.5px;color:var(--faint);font-weight:700}
+.lg-hd{font-size:11.5px;color:var(--faint);font-weight:700;word-break:keep-all;line-height:1.25}
+.lg-hd .lg-c{white-space:normal}
 .lg-rk{width:26px;text-align:center;color:var(--faint);font-weight:800;font-size:12.5px;flex-shrink:0}
 .lg-v{min-width:56px;text-align:right;font-size:14px}
 .lg-c{width:66px;text-align:center;font-size:13px;flex-shrink:0}
@@ -745,7 +746,7 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 100, "version": "3.0.44", "live": true, "platform": "android"};</script>
+<script>window.FS_UI = {"build": 103, "version": "3.0.47", "live": true, "platform": "android"};</script>
 <script src="/live/engine_data.js"></script>
 <script src="/live/engine.js"></script>
 <script>
@@ -2191,9 +2192,9 @@ function lgPStatsHtml(d) {
 }
 
 // ---- 팀 통계 ----
-const TCATS = [["avgGoals", "경기당 득점"], ["avgGoalsConceded", "경기당 실점"], ["possessionPct", "점유율"], ["avgExpectedGoals", "경기당 xG"], ["avgExpectedGoalsConceded", "경기당 xGA"],
+const TCATS = [["eapow", "팀 능력치"], ["avgGoals", "경기당 득점"], ["avgGoalsConceded", "경기당 실점"], ["possessionPct", "점유율"], ["avgExpectedGoals", "경기당 xG"], ["avgExpectedGoalsConceded", "경기당 xGA"],
   ["avgExpectedGoalDifferential", "xG 차이"], ["bigChanceCreated", "큰 기회"], ["shotsOnTarget", "유효 슈팅"], ["passPct", "패스 정확도"], ["cleanSheet", "클린 시트"],
-  ["duelWinPct", "경합 승률"], ["totalTackles", "태클"], ["interceptions", "인터셉트"], ["foulsCommitted", "파울"], ["yellowCards", "경고"], ["att", "평균 관중"], ["sval", "스쿼드 가치"], ["eapow", "EA 전력"]];
+  ["duelWinPct", "경합 승률"], ["totalTackles", "태클"], ["interceptions", "인터셉트"], ["foulsCommitted", "파울"], ["yellowCards", "경고"], ["att", "평균 관중"], ["sval", "스쿼드 가치"]];
 const TASC = new Set(["avgGoalsConceded", "avgExpectedGoalsConceded", "foulsCommitted", "yellowCards"]);
 function lgTeamAgg(d) {
   const by = {};
@@ -2205,13 +2206,13 @@ function lgTeamAgg(d) {
   return by;
 }
 function lgTStatsHtml(d) {
-  const k = S.ltcat || "avgGoals", by = lgTeamAgg(d), TS = d.teamStats || {};
+  const k = S.ltcat || "eapow", by = lgTeamAgg(d), TS = d.teamStats || {};
   const fmt = v => k === "possessionPct" ? v.toFixed(1) + "%" : ["passPct", "duelWinPct"].includes(k) ? (v * 100).toFixed(1) + "%" : k === "att" ? v.toLocaleString() + "명" : k === "sval" ? feeStr(v) : k === "eapow" ? v.toFixed(1) : /^avg/.test(k) ? (Math.round(v * 100) / 100).toFixed(2) : String(Math.round(v));
   const val = t => k === "att" ? t.attAvg : k === "sval" ? t.val : k === "eapow" ? t.eapow : (TS[t.id] || {})[k];
   const rows = Object.values(by).filter(t => val(t) != null && (val(t) !== 0 || !["att", "sval", "eapow"].includes(k))).sort((a, b) => TASC.has(k) ? val(a) - val(b) : val(b) - val(a));
   const none = !Object.keys(TS).length && !["att", "sval", "eapow"].includes(k);
   return `<div class="box pad">${lgSelect(TCATS, k, "ltcat")}${none ? `<div class="center faint">ESPN이 이 대회의 팀 지표를 주지 않아요.</div>` : lgRankList(rows, t => fmt(val(t)))}
-    <div class="faint" style="font-size:11px;margin-top:8px">ESPN 시즌 팀 지표 기준. 평균 관중은 끝난 홈경기 평균, 스쿼드 가치는 FutScout 가치 합계, EA 전력은 EA 능력치 상위 11명 평균이에요.</div></div>`;
+    <div class="faint" style="font-size:11px;margin-top:8px">ESPN 시즌 팀 지표 기준. 평균 관중은 끝난 홈경기 평균, 스쿼드 가치는 FutScout 가치 합계, 팀 능력치는 EA 능력치 상위 11명 평균이에요.</div></div>`;
 }
 
 // ---- 이적 ----
@@ -2272,10 +2273,10 @@ function lgPowerHtml(d) {
   if (!rows.length) return `<div class="box center faint">EA 능력치가 있는 팀이 부족해요.</div>`;
   const pr = rows.slice().sort((a, b) => b.eapow - a.eapow); pr.forEach((t, i) => t.prank = i + 1);
   rows.sort((a, b) => (a.rank || 99) - (b.rank || 99));
-  return `<div class="box pad"><div class="lg-row lg-hd"><span class="lg-rk">순위</span><span style="flex:1">팀</span><span class="lg-c">EA 전력</span><span class="lg-c">전력 순위</span><span class="lg-c">차이</span></div>
+  return `<div class="box pad"><div class="lg-row lg-hd"><span class="lg-rk">순위</span><span style="flex:1">팀</span><span class="lg-c">팀 능력치</span><span class="lg-c">능력치 순위</span><span class="lg-c">차이</span></div>
     ${rows.map(t => { const df = t.prank - (t.rank || t.prank); return `<div class="lg-row"><span class="lg-rk">${t.rank || "-"}</span>${lgTeamCell(t)}<span class="lg-c">${t.eapow.toFixed(1)}</span><span class="lg-c">${t.prank}</span>
       <b class="lg-c" style="color:${df > 0 ? "#059669" : df < 0 ? "#e11d48" : "#6b7280"}">${df > 0 ? "▲" + df : df < 0 ? "▼" + -df : "="}</b></div>`; }).join("")}
-    <div class="faint" style="font-size:11px;margin-top:8px">EA 전력 = 팀 EA 능력치 상위 11명 평균. 차이가 ▲면 능력치보다 순위가 높은(잘하는) 팀, ▼면 능력치에 못 미치는 팀이에요.</div></div>`;
+    <div class="faint" style="font-size:11px;margin-top:8px">팀 능력치 = EA 능력치 상위 11명 평균. 차이가 ▲면 능력치보다 순위가 높은(잘하는) 팀, ▼면 능력치에 못 미치는 팀이에요.</div></div>`;
 }
 function lgValueHtml(d) {
   const by = lgTeamAgg(d), P = (d.players || []).filter(p => p.value).sort((a, b) => b.value - a.value).slice(0, 30);
@@ -2395,14 +2396,24 @@ function renderTeam() {
       <div class="top"><img src="${esc(T.logo)}" onerror="this.style.visibility='hidden'"/><div style="min-width:0"><div class="nm trunc">${esc(T.name)}</div>
         <div class="sub">${esc(T.leagueName || "")}${T.country ? " · " + esc(T.country) : ""}</div></div>${teamOvrBadge(d)}</div>`, TTABS, tab, "ttab", body);
   const ov = teamOvr(d);
-  if (ov != null && T.leagueId && d._ovrRank === undefined) {
-    d._ovrRank = null;
-    api(`/api/team_ovr_rank?league=${T.leagueId}&team=${T.id}&mine=${ov.toFixed(3)}`, {}, 20000).then(r => {
-      if (r && r.rank && r.n > 1 && S.team === d) { d._ovrRank = r; $("#main")._hero = null; renderTeam(); }
+  const cx = S.teamCtx && S.teamCtx.tid === T.id ? S.teamCtx : null, rk = cx ? cx.lid : "dom", lid = cx ? cx.lid : T.leagueId;
+  d._ovrRanks = d._ovrRanks || {};
+  if (ov != null && lid && !(rk in d._ovrRanks)) {
+    d._ovrRanks[rk] = null;
+    api(`/api/team_ovr_rank?league=${lid}&team=${T.id}&mine=${ov.toFixed(3)}`, {}, 20000).then(r => {
+      if (r && r.rank && r.n > 1) { d._ovrRanks[rk] = r; if (S.team === d) { $("#main")._hero = null; renderTeam(); } }
     }).catch(() => {});
   }
 }
-// 팀 능력치 = 스쿼드 EA 능력치 상위 11명 평균 (리그 페이지 'EA 전력'과 같은 계산)
+// 대회(챔스·유로파 등) 페이지나 대회 경기에서 팀을 누르면, 팀 능력치 순위를 그 대회 기준으로 (v3.0.45 시험)
+const CUP_SHORT = { "uefa.champions": "챔스", "uefa.europa": "유로파", "uefa.europa.conf": "컨퍼런스" };
+function cupCtx(tid) {
+  const lid = S.view === "league" && S.lg ? S.lg.id : S.view === "match" && S.match && S.match.meta ? S.match.meta.leagueId : null;
+  const L = lid && (window.FS_DATA ? FS_DATA.LEAGUES : []).find(l => String(l.id) === String(lid));
+  if (!L || L.national || !/^(uefa|conmebol|concacaf|afc|caf)\./.test(L.espn || "")) return null;
+  return { tid: String(tid), lid: String(L.id), name: CUP_SHORT[L.espn] || L.name };
+}
+// 팀 능력치 = 스쿼드 EA 능력치 상위 11명 평균 (리그 페이지 '팀 통계 · 전력 vs 순위'와 같은 계산)
 function teamOvr(d) {
   const o = []; for (const g of d.squad || []) for (const m of g.members || []) if (m.ea && m.ea.ovr) o.push(m.ea.ovr);
   if (o.length < 8) return null;
@@ -2411,7 +2422,8 @@ function teamOvr(d) {
 }
 function teamOvrBadge(d) {
   const v = teamOvr(d); if (v == null) return "";
-  return `<button data-act="ttab" data-t="squad" title="스쿼드 EA 능력치 상위 11명 평균" style="margin-left:auto;flex-shrink:0;text-align:center;color:inherit;font-family:inherit"><span class="ovr-s ${ovrCls(Math.round(v))}" style="font-size:19px;width:56px;height:40px;font-family:inherit">${v.toFixed(1)}</span><div style="font-size:10.5px;margin-top:3px;opacity:.85">팀 능력치</div>${d._ovrRank ? `<div style="font-size:10.5px;font-weight:800;margin-top:1px">리그 ${d._ovrRank.rank}위<span style="opacity:.7;font-weight:600">/${d._ovrRank.n}</span></div>` : ""}</button>`;
+  return `<button data-act="ttab" data-t="squad" title="스쿼드 EA 능력치 상위 11명 평균" style="margin-left:auto;flex-shrink:0;text-align:center;color:inherit;font-family:inherit"><span class="ovr-s ${ovrCls(Math.round(v))}" style="font-size:19px;width:56px;height:40px;font-family:inherit">${v.toFixed(1)}</span><div style="font-size:10.5px;margin-top:3px;opacity:.85">팀 능력치</div>${(() => { const c = S.teamCtx && S.teamCtx.tid === d.team.id ? S.teamCtx : null, r = (d._ovrRanks || {})[c ? c.lid : "dom"];
+    return r ? `<div style="font-size:10.5px;font-weight:800;margin-top:1px">${esc(c ? c.name : "리그")} ${r.rank}위<span style="opacity:.7;font-weight:600">/${r.n}</span></div>` : ""; })()}</button>`;
 }
 function formTableHtml(d, hl, small, multi) {
   const groups = (d && d.groups) || [];
@@ -3044,7 +3056,7 @@ document.addEventListener("click", async e => {
   else if (a === "pmclose") { e.stopPropagation(); closeMini(); }
   else if (a === "pfull") { if (modalCtx) { modalCtx = { ...modalCtx, dock: false }; renderPlayerModal(); } }
   else if (a === "close") closeModal();
-  else if (a === "team") { if (t.dataset.t) go(`#/team/${t.dataset.t}/overview`); }
+  else if (a === "team") { if (t.dataset.t) { S.teamCtx = cupCtx(t.dataset.t); go(`#/team/${t.dataset.t}/overview`); } }
   else if (a === "nospoil") toggleNospoil();
   else if (a === "coachp") { if (t.dataset.t) { closeModal(); go(`#/coach/${t.dataset.t}/profile`); } }
   else if (a === "ctab") { history.replaceState(null, "", `#/coach/${S.coachp.team.id}/${t.dataset.t}`); S.ctab = t.dataset.t; renderCoach(); window.scrollTo(0, 0); }
