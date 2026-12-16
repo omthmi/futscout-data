@@ -2161,6 +2161,23 @@
     const ts = tab === "tstats" ? await leagueTeamStats(id).catch(() => ({})) : null;
     return Object.assign(base, { players, teams, events: tab === "sched" || tab === "tstats" ? evs : null, teamStats: ts });
   }
+  // 팀 능력치 리그 순위: EA 표(선수마다 EA 팀 번호)로 리그 모든 팀의 상위 11명 평균을 구함 (추가 다운로드 없음)
+  async function teamOvrRank(lid, tid, mine) {
+    const [st, ix] = await Promise.all([standings(lid, null), eaIndex(4000)]);
+    if (!ix || !ix.players) return { rank: null };
+    const by = {};
+    for (const p of Object.values(ix.players)) if (p && p.teamId != null && p.ovr) (by[p.teamId] || (by[p.teamId] = [])).push(p.ovr);
+    const top11 = a => { if (!a || a.length < 8) return null; const t = a.slice().sort((x, y) => y - x).slice(0, 11); return t.reduce((x, y) => x + y, 0) / t.length; };
+    const vals = [];
+    for (const g of st.groups || []) for (const r of g.rows || []) {
+      const eaT = (ix.teamMap || {})["es" + r.id] ?? EA.teamMap["es" + r.id];
+      const v = String(r.id) === String(tid) && mine ? +mine : top11(by[eaT]);
+      if (v) vals.push({ id: String(r.id), v });
+    }
+    const me = vals.find(x => x.id === String(tid));
+    if (!me) return { rank: null, n: vals.length };
+    return { rank: 1 + vals.filter(x => x.v > me.v + 1e-9).length, n: vals.length };
+  }
   const eaLite = e => ({ id: e.id, ovr: e.ovr, pos: e.pos, img: e.img, face: e.face, nationFlag: e.nationFlag, name: e.name, common: e.common, last: e.last, isGK: e.isGK, birth: e.birth });
 
   // ---- 시즌 기록: 시즌마다 우승·준우승 (지난 시즌은 한 번 받으면 계속 저장) ----
@@ -2358,6 +2375,7 @@
       case "/api/team_fx": return await teamFixturesSeason(q.id, q.season);
       case "/api/leaders": return await leadersFor(q.league || "");
       case "/api/league": return await leagueFull(q.id || "47", q.tab || "table", q);
+      case "/api/team_ovr_rank": return await teamOvrRank(q.league || "", q.team || "", q.mine || "");
       case "/api/league_warm": { await leagueSquads(q.id || "47"); return { ok: true }; }
       case "/api/former": return await formerClubs(q.home || "", q.away || "", (q.hp || "").split(",").filter(Boolean), (q.ap || "").split(",").filter(Boolean));
       case "/api/standings": return await standings(q.league || "47", q.season || null);

@@ -745,7 +745,7 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 98, "version": "3.0.42", "live": true, "platform": "android"};</script>
+<script>window.FS_UI = {"build": 101, "version": "3.0.45", "live": true, "platform": "android"};</script>
 <script src="/live/engine_data.js"></script>
 <script src="/live/engine.js"></script>
 <script>
@@ -2393,7 +2393,36 @@ function renderTeam() {
   paintTabbed(`<div class="tm-hero" style="background:${esc(T.color)};color:${esc(T.fontColor || "#fff")}">
       <button class="bk" data-act="back">‹ 뒤로</button>
       <div class="top"><img src="${esc(T.logo)}" onerror="this.style.visibility='hidden'"/><div style="min-width:0"><div class="nm trunc">${esc(T.name)}</div>
-        <div class="sub">${esc(T.leagueName || "")}${T.country ? " · " + esc(T.country) : ""}</div></div></div>`, TTABS, tab, "ttab", body);
+        <div class="sub">${esc(T.leagueName || "")}${T.country ? " · " + esc(T.country) : ""}</div></div>${teamOvrBadge(d)}</div>`, TTABS, tab, "ttab", body);
+  const ov = teamOvr(d);
+  const cx = S.teamCtx && S.teamCtx.tid === T.id ? S.teamCtx : null, rk = cx ? cx.lid : "dom", lid = cx ? cx.lid : T.leagueId;
+  d._ovrRanks = d._ovrRanks || {};
+  if (ov != null && lid && !(rk in d._ovrRanks)) {
+    d._ovrRanks[rk] = null;
+    api(`/api/team_ovr_rank?league=${lid}&team=${T.id}&mine=${ov.toFixed(3)}`, {}, 20000).then(r => {
+      if (r && r.rank && r.n > 1) { d._ovrRanks[rk] = r; if (S.team === d) { $("#main")._hero = null; renderTeam(); } }
+    }).catch(() => {});
+  }
+}
+// 대회(챔스·유로파 등) 페이지나 대회 경기에서 팀을 누르면, 팀 능력치 순위를 그 대회 기준으로 (v3.0.45 시험)
+const CUP_SHORT = { "uefa.champions": "챔스", "uefa.europa": "유로파", "uefa.europa.conf": "컨퍼런스" };
+function cupCtx(tid) {
+  const lid = S.view === "league" && S.lg ? S.lg.id : S.view === "match" && S.match && S.match.meta ? S.match.meta.leagueId : null;
+  const L = lid && (window.FS_DATA ? FS_DATA.LEAGUES : []).find(l => String(l.id) === String(lid));
+  if (!L || L.national || !/^(uefa|conmebol|concacaf|afc|caf)\./.test(L.espn || "")) return null;
+  return { tid: String(tid), lid: String(L.id), name: CUP_SHORT[L.espn] || L.name };
+}
+// 팀 능력치 = 스쿼드 EA 능력치 상위 11명 평균 (리그 페이지 'EA 전력'과 같은 계산)
+function teamOvr(d) {
+  const o = []; for (const g of d.squad || []) for (const m of g.members || []) if (m.ea && m.ea.ovr) o.push(m.ea.ovr);
+  if (o.length < 8) return null;
+  const top = o.sort((a, b) => b - a).slice(0, 11);
+  return top.reduce((a, b) => a + b, 0) / top.length;
+}
+function teamOvrBadge(d) {
+  const v = teamOvr(d); if (v == null) return "";
+  return `<button data-act="ttab" data-t="squad" title="스쿼드 EA 능력치 상위 11명 평균" style="margin-left:auto;flex-shrink:0;text-align:center;color:inherit;font-family:inherit"><span class="ovr-s ${ovrCls(Math.round(v))}" style="font-size:19px;width:56px;height:40px;font-family:inherit">${v.toFixed(1)}</span><div style="font-size:10.5px;margin-top:3px;opacity:.85">팀 능력치</div>${(() => { const c = S.teamCtx && S.teamCtx.tid === d.team.id ? S.teamCtx : null, r = (d._ovrRanks || {})[c ? c.lid : "dom"];
+    return r ? `<div style="font-size:10.5px;font-weight:800;margin-top:1px">${esc(c ? c.name : "리그")} ${r.rank}위<span style="opacity:.7;font-weight:600">/${r.n}</span></div>` : ""; })()}</button>`;
 }
 function formTableHtml(d, hl, small, multi) {
   const groups = (d && d.groups) || [];
@@ -3026,7 +3055,7 @@ document.addEventListener("click", async e => {
   else if (a === "pmclose") { e.stopPropagation(); closeMini(); }
   else if (a === "pfull") { if (modalCtx) { modalCtx = { ...modalCtx, dock: false }; renderPlayerModal(); } }
   else if (a === "close") closeModal();
-  else if (a === "team") { if (t.dataset.t) go(`#/team/${t.dataset.t}/overview`); }
+  else if (a === "team") { if (t.dataset.t) { S.teamCtx = cupCtx(t.dataset.t); go(`#/team/${t.dataset.t}/overview`); } }
   else if (a === "nospoil") toggleNospoil();
   else if (a === "coachp") { if (t.dataset.t) { closeModal(); go(`#/coach/${t.dataset.t}/profile`); } }
   else if (a === "ctab") { history.replaceState(null, "", `#/coach/${S.coachp.team.id}/${t.dataset.t}`); S.ctab = t.dataset.t; renderCoach(); window.scrollTo(0, 0); }
