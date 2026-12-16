@@ -114,6 +114,10 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lg-season{padding:8px 2px 10px;border-top:1px solid #f3f4f6;cursor:pointer}
 .lg-sy{font-size:11.5px;font-weight:800;color:var(--faint);margin-bottom:2px}
 .lg-seasons .lg-season{padding:10px 2px 8px}
+@media (min-width:721px){ .lg-seasons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .lg-seasons .lg-season{border:1px solid #eef0f3;border-radius:14px;padding:12px 16px 10px;border-top:1px solid #eef0f3} }
+@media (min-width:1400px){ .lg-seasons{grid-template-columns:repeat(3,minmax(0,1fr))} }
+
 .lg-sy{display:flex;justify-content:space-between}
 .lg-sl{display:flex;align-items:center;gap:10px;padding:4px 0}
 .lg-sl img,.lg-sli{width:26px;height:26px;object-fit:contain;flex-shrink:0}
@@ -1002,21 +1006,25 @@ function toggleNospoil() {
 }
 // ---- 탭 좌우 스와이프(폰): 경기(이벤트/라인업/전적/순위)·팀·선수 탭 ----
 (function () {
-  let sx = 0, sy = 0, st = 0, ok = false;
+  let sx = 0, sy = 0, st = 0, ok = false, edgeL = true, edgeR = true;
   const scrollsX = el => { for (; el && el !== document.body; el = el.parentElement) {
-    if (el.scrollWidth > el.clientWidth + 4) { const ox = getComputedStyle(el).overflowX; if (ox === "auto" || ox === "scroll") return true; } } return false; };
+    if (el.scrollWidth > el.clientWidth + 4) { const ox = getComputedStyle(el).overflowX; if (ox === "auto" || ox === "scroll") return el; } } return null; };
   const bar = () => S.view === "match" ? (isV() ? $("#main .mtabs") : null) : (S.view === "team" || S.view === "player" || S.view === "coach" || S.view === "league") ? $("#main .tm-tabs") : null;
   document.addEventListener("touchstart", e => {
     ok = false;
     if (e.touches.length !== 1 || !$("#ovl").classList.contains("hidden")) return;
     const t = e.target;
-    if (t.closest("header,input,select,textarea,#pdock,#pmini,.mtabs,.tm-tabs,.dtabs") || scrollsX(t) || !bar()) return;
+    if (t.closest("header,input,select,textarea,#pdock,#pmini,.mtabs,.tm-tabs,.dtabs") || !bar()) return;
+    // 옆으로 스크롤되는 칸(대진표 등) 안: 이미 끝에 닿아 있을 때 그쪽으로 밀면 옆 탭으로
+    const sc = scrollsX(t);
+    edgeL = !sc || sc.scrollLeft <= 2; edgeR = !sc || sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 2;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); ok = true;
   }, { passive: true });
   document.addEventListener("touchend", e => {
     if (!ok) return; ok = false;
     const c = e.changedTouches[0], dx = c.clientX - sx, dy = c.clientY - sy;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - st > 800) return;
+    if ((dx < 0 && !edgeR) || (dx > 0 && !edgeL)) return;   // 스크롤 칸이 아직 끝이 아니면 그 칸만 스크롤
     const b = bar(); if (!b) return;
     const btns = [...b.querySelectorAll("button")], i = btns.findIndex(x => x.classList.contains("on"));
     const nb = btns[i + (dx < 0 ? 1 : -1)];
@@ -2273,20 +2281,26 @@ function lgValueHtml(d) {
     <div class="faint" style="font-size:11px;margin-top:8px">FutScout 가치 (EA 능력치·나이·포지션·리그·최근 이적료로 계산). 승점 1점당 가치가 낮을수록 가성비가 좋은 팀이에요.</div></div>`;
 }
 function lgSchedHtml(d) {
+  // 남은 일정 난이도: 상대 팀 평균 능력치(EA 상위 11명 평균)로 계산. 상대 평균 순위는 참고로 작게
   const by = lgTeamAgg(d), evs = d.events || [];
-  const rankOf = id => (by[id] || {}).rank || 0, n = Object.keys(by).length || 20;
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const pws = Object.values(by).map(t => t.eapow).filter(Boolean).sort((a, b) => a - b);
+  const q = f => pws.length ? pws[Math.min(pws.length - 1, Math.floor(pws.length * f))] : 0;
+  const hi = q(2 / 3), lo = q(1 / 3);
   const rows = Object.values(by).map(t => {
     const rem = evs.filter(f => f.status === "PRE" && (f.home.id === t.id || f.away.id === t.id));
-    const opp = rem.map(f => { const o = f.home.id === t.id ? f.away : f.home; return Object.assign({ home: f.home.id === t.id, r: rankOf(o.id), pw: (by[o.id] || {}).eapow || 0 }, o); }).filter(o => by[o.id]);
-    const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
-    return Object.assign({}, t, { opp, next5: opp.slice(0, 5), r5: avg(opp.slice(0, 5).map(o => o.r).filter(Boolean)), rAll: avg(opp.map(o => o.r).filter(Boolean)), pw5: avg(opp.slice(0, 5).map(o => o.pw).filter(Boolean)) });
-  }).filter(t => t.opp.length).sort((a, b) => a.r5 - b.r5);
+    const opp = rem.map(f => { const o = f.home.id === t.id ? f.away : f.home; return Object.assign({ home: f.home.id === t.id, r: (by[o.id] || {}).rank || 0, pw: (by[o.id] || {}).eapow || 0 }, o); }).filter(o => by[o.id]);
+    const n5 = opp.slice(0, 5);
+    return Object.assign({}, t, { opp, next5: n5, pw5: avg(n5.map(o => o.pw).filter(Boolean)), pwAll: avg(opp.map(o => o.pw).filter(Boolean)), r5: avg(n5.map(o => o.r).filter(Boolean)) });
+  }).filter(t => t.opp.length);
   if (!rows.length) return `<div class="box center faint">남은 리그 경기가 없어요.</div>`;
-  const col = r => r <= n / 3 ? "#fecaca" : r <= n * 2 / 3 ? "#fde68a" : "#bbf7d0";
-  return `<div class="box pad"><div class="lg-row lg-hd"><span style="flex:1">팀 (어려운 순)</span><span>다음 5경기</span><span class="lg-c">상대 평균 순위</span></div>
-    ${rows.map(t => `<div class="lg-row">${lgTeamCell(t)}<span class="lg-n5">${t.next5.map(o => `<img src="${esc(o.logo)}" title="${esc(o.name)} (${o.r}위)${o.home ? " 홈" : " 원정"}" style="background:${col(o.r)}" data-act="team" data-t="${esc(o.id)}"/>`).join("")}</span>
-      <span class="lg-c"><b>${t.r5.toFixed(1)}</b><div class="faint" style="font-size:10.5px">남은 ${t.opp.length}경기 ${t.rAll.toFixed(1)}</div></span></div>`).join("")}
-    <div class="faint" style="font-size:11px;margin-top:8px">상대의 지금 순위로 계산. 빨강 = 상위권, 노랑 = 중위권, 초록 = 하위권 상대. 위에 있을수록 다음 5경기가 어려워요.</div></div>`;
+  const useEa = rows.some(t => t.pw5);
+  rows.sort((a, b) => useEa ? b.pw5 - a.pw5 : a.r5 - b.r5);
+  const col = o => useEa ? (o.pw >= hi ? "#fecaca" : o.pw >= lo ? "#fde68a" : "#bbf7d0") : "#f3f4f6";
+  return `<div class="box pad"><div class="lg-row lg-hd"><span style="flex:1">팀 (어려운 순)</span><span>다음 5경기</span><span class="lg-c">상대 평균 능력치</span></div>
+    ${rows.map(t => `<div class="lg-row">${lgTeamCell(t)}<span class="lg-n5">${t.next5.map(o => `<img src="${esc(o.logo)}" title="${esc(o.name)} (능력치 ${o.pw ? o.pw.toFixed(1) : "-"}, ${o.r}위)${o.home ? " 홈" : " 원정"}" style="background:${col(o)}" data-act="team" data-t="${esc(o.id)}"/>`).join("")}</span>
+      <span class="lg-c"><b>${t.pw5 ? t.pw5.toFixed(1) : "-"}</b><div class="faint" style="font-size:10.5px">남은 ${t.opp.length}경기 ${t.pwAll ? t.pwAll.toFixed(1) : "-"}</div><div class="faint" style="font-size:10.5px">평균 ${t.r5.toFixed(1)}위</div></span></div>`).join("")}
+    <div class="faint" style="font-size:11px;margin-top:8px">상대 평균 능력치 = 상대 팀 EA 능력치 상위 11명 평균. 빨강 = 리그 상위 1/3 전력, 노랑 = 중간, 초록 = 하위 1/3 전력 상대. 위에 있을수록 다음 5경기가 어려워요. 작은 글씨는 남은 전체 경기 평균과 상대 평균 순위예요.</div></div>`;
 }
 function lgSquadHtml(d) {
   const by = lgTeamAgg(d), P = d.players || [], M = S.lg.meta || {};
@@ -2310,12 +2324,12 @@ function lgSeasonsHtml(d) {
   const line = (t, win, v, pk, spo) => `<div class="lg-sl ${win ? "w" : ""}">${t ? `<img src="${esc(t.logo || "")}" onerror="this.style.visibility='hidden'"/>` : "<span class='lg-sli'></span>"}
       <div class="lg-sn"><div>${t ? esc(t.name) : "-"}</div><span>${win ? "우승" : "준우승"}</span></div>
       <b class="lg-sv ${spo ? "spo" : ""}">${v == null ? "" : v}${pk != null ? `<small> (${pk})</small>` : ""}</b></div>`;
-  return `<div class="box pad lg-seasons">${L.map(s => {
+  return `<div class="box pad"><div class="lg-seasons">${L.map(s => {
     const fin = s.how === "final" && s.ws != null, pts = !fin && s.pts && s.pts[0] != null;
     const pk = fin && s.wso != null && s.ws === s.ls;
     const kind = fin ? "결승전" : pts ? "승점" : "";
     return `<div class="lg-season" data-act="lgseason" data-y="${s.year}"><div class="lg-sy"><span>${esc(s.label)}</span><span>${s.current ? "" : kind}</span></div>
-      ${s.current ? `<div class="faint" style="padding:6px 0 2px">진행 중</div>` : !s.w ? `<div class="faint" style="padding:6px 0 2px">결과 정보 없음</div>` : `<div>${line(s.w, true, fin ? s.ws : pts ? s.pts[0] : null, pk ? s.wso : null, fin)}${line(s.r, false, fin ? s.ls : pts ? s.pts[1] : null, pk ? s.lso : null, fin)}</div>`}</div>`; }).join("")}
+      ${s.current ? `<div class="faint" style="padding:6px 0 2px">진행 중</div>` : !s.w ? `<div class="faint" style="padding:6px 0 2px">결과 정보 없음</div>` : `<div>${line(s.w, true, fin ? s.ws : pts ? s.pts[0] : null, pk ? s.wso : null, fin)}${line(s.r, false, fin ? s.ls : pts ? s.pts[1] : null, pk ? s.lso : null, fin)}</div>`}</div>`; }).join("")}</div>
     <div class="faint" style="font-size:11px;margin-top:8px">시즌을 누르면 그 시즌 순위표로 가요. ${S.lg.meta && S.lg.meta.cup ? "대회는 결승전 결과 기준이고, 괄호는 승부차기예요." : "오른쪽 숫자는 승점이에요."}</div></div>`;
 }
 
