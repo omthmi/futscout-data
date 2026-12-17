@@ -27,9 +27,10 @@ jobs:
           pip install -q numpy scikit-learn
           python tools/value_model.py --compare
           python tools/value_model.py
+          python tools/pot.py   # FutScout 잠재력 (pot.json)
       - name: 커밋
         run: |
-          git add -A values.json ea_all.json ea_all_meta.json state/ea_all.json state/tm state/espn_play.json
+          git add -A values.json pot.json ea_all.json ea_all_meta.json state/ea_all.json state/tm state/espn_play.json
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions"; git config user.email "actions@github.com"
           git commit -m "data: value model trained on all EA players x Transfermarkt"

@@ -29,9 +29,10 @@ jobs:
         run: |
           pip install -q numpy scikit-learn
           python tools/value_model.py
+          python tools/pot.py   # FutScout 잠재력 (pot.json)
       - name: 바뀌었으면 커밋
         run: |
-          git add ea_index.json ea_index_meta.json values.json ea_all.json ea_all_meta.json state/ea_all.json
+          git add ea_index.json ea_index_meta.json values.json pot.json ea_all.json ea_all_meta.json state/ea_all.json
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git config user.name "github-actions"; git config user.email "actions@github.com"
           git commit -m "data: EA 능력치 표 $(date -u +%Y-%m-%d)"
