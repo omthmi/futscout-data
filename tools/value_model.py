@@ -131,6 +131,14 @@ def main():
     XA = np.array([feats(ea[e], today, fee_info(TR.get(e), "9999"), PLAY.get(e), F) for e in ids], float)
     est = np.exp(comb(G.predict(XA), R.predict(XA)))
 
+    def youth(p):   # 21세 미만 보정 (2026-12-17 앤디 승인): 20세 이하 x1.5 -> 22세 x1.0 으로 서서히
+        b = p.get("birth")   # 근거: 2026 여름 이적료 n=226 한 건 빼기 검증, 21세 미만 오차 50->40%, 치우침 -42->-12% (n=39, 표본 내 -> 2027-02 재확인)
+        if not b: return 1.0
+        a = (today - datetime.date.fromisoformat(b[:10])).days / 365.25
+        return 1.5 if a <= 20 else (1.0 if a >= 22 else 1.5 - 0.25 * (a - 20))
+    est = est * np.array([youth(ea[e]) for e in ids])
+    model["youthAdj"] = "21세 미만 x1.5 (20세 이하) -> 22세 x1.0"
+
     def rnd(v):   # 보기 좋게: 1M 미만 25K 단위, 10M 미만 0.1M, 그 위 1M
         if v < 1e6:
             return int(max(25000, round(v / 25000) * 25000))
@@ -145,7 +153,7 @@ def main():
         eids = [k for k, p in EA_ALL.items() if k not in in_ix and p.get("birth")]
         if eids:
             XE = np.array([feats(EA_ALL[k], today, None, None, F) for k in eids], float)
-            ext = {k: rnd(v) for k, v in zip(eids, np.exp(comb(G.predict(XE), R.predict(XE))))}
+            ext = {k: rnd(v * youth(EA_ALL[k])) for k, v in zip(eids, np.exp(comb(G.predict(XE), R.predict(XE))))}
     json.dump({"generated": str(today), "model": model, "v": out, "e": ext}, open("values.json", "w"), separators=(",", ":"))
     print(f"245팀 밖 EA 선수 가치 {len(ext)}명")
     top = sorted(out.items(), key=lambda x: -x[1])[:10]
