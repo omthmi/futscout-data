@@ -1585,6 +1585,19 @@
     if (wait && TRD.p && (!TRD.v || !Object.keys(TRD.v.val || {}).length)) await Promise.race([TRD.p, new Promise(r => setTimeout(r, wait))]);
     return TRD.v || { clubs: {}, p: {} };
   }
+  // FutScout 잠재력 (futscout-data pot.json): {EA 번호: [10,25,50,75,90% 선 5년 안 예상 최고 능력치]} — 하루 한 번 새로 받음
+  const POT = { v: null, p: null };
+  async function potData(wait) {
+    if (!POT.v) { const sv = Store.get("pot_v1", null); if (sv) POT.v = sv; }
+    if ((!POT.v || now() - (POT.v.t || 0) > 24 * 3600) && !POT.p) POT.p = (async () => {
+      try { const j = JSON.parse(await httpGet(DATA_BASE + "pot.json?t=" + Math.floor(now() / 3600), {}, 20000));
+        if (j && j.p && Object.keys(j.p).length) { POT.v = { t: now(), generated: j.generated || "", p: j.p }; Store.set("pot_v1", POT.v); } }
+      catch (e) { log("pot fail", e); }
+      finally { POT.p = null; }
+    })();
+    if (wait && POT.p && !POT.v) await Promise.race([POT.p, new Promise(r => setTimeout(r, wait))]);
+    return POT.v || { p: {} };
+  }
   const TR_LABEL = { fee: "", tr: "이적료 비공개", free: "자유 이적", loan: "임대", ret: "임대 복귀", rel: "계약 해지", na: "" };
   // AF 팀 -> 화면용 팀 (우리 앱에 있는 팀이면 ESPN 번호·로고로 -> 누르면 팀 페이지)
   function trClub(afId, T, R) {
@@ -2368,6 +2381,7 @@
       case "/api/team_wd": return await teamWiki(q.id, q.name || "", q.slug || "");
       case "/api/coach": return { coach: await coachPlus(await coachOf(q.id, q.name || ""), q.id) };
       case "/api/coach_page": return await coachPage(q.id);
+      case "/api/pot": { const P = await potData(8000); return { p: P.p || {}, generated: P.generated || "" }; }   // FutScout 잠재력 전체
       case "/api/values": { const T = await transfersData(5000); return { v: T.val || {}, e: T.valEa || {}, model: T.valModel || null }; }   // 가치(FutScout 계산) 전체
       case "/api/remote": { const R = await remoteData(4000); return { base: DATA_BASE, photos: R.photos }; }
       case "/api/wp_photos": { const L = String(q.n || "").split("|").filter(Boolean).slice(0, 40).map(name => ({ name }));

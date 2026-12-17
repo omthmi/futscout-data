@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<base href="https://appassets.androidplatform.net/assets/www/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#ffffff" />
 <title>FutScout · EA FC 27 라인업</title>
-<link rel="icon" href="/app_icon.ico" />
+<link rel="icon" href="app_icon.ico" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet" />
 <style>
@@ -67,7 +68,8 @@ header{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-botto
 .lg-chips button.on{background:#111827;color:#fff}
 .lg-row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid #f3f4f6}
 .lg-row:first-child{border-top:0}
-.lg-hd{font-size:11.5px;color:var(--faint);font-weight:700}
+.lg-hd{font-size:11.5px;color:var(--faint);font-weight:700;word-break:keep-all;line-height:1.25}
+.lg-hd .lg-c{white-space:normal}
 .lg-rk{width:26px;text-align:center;color:var(--faint);font-weight:800;font-size:12.5px;flex-shrink:0}
 .lg-v{min-width:56px;text-align:right;font-size:14px}
 .lg-c{width:66px;text-align:center;font-size:13px;flex-shrink:0}
@@ -712,6 +714,13 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 .nwb{background:#0ea5e9;color:#fff;font-size:8.5px;font-weight:900;padding:0 4px;border-radius:5px;line-height:13px;letter-spacing:.3px}
 .sea{background:#fbbf24;color:#111;font-size:9.5px;font-weight:900;padding:0 4px;border-radius:5px;line-height:14px}
 .pm-ms{font-size:11.5px;color:#d1fae5;margin-top:6px;text-align:center}
+.pot-bar{position:relative;height:10px;margin:6px 4px 4px;background:#f3f4f6;border-radius:6px}
+.pot-rng{position:absolute;top:0;bottom:0;background:#c7d2fe;border-radius:6px}
+.pot-mid{position:absolute;top:0;bottom:0;background:#818cf8;border-radius:6px}
+.pot-cur{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#111827}
+.pot-dot{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#4338ca;border:2px solid #fff;box-shadow:0 0 0 1px #4338ca}
+.pot-lbl{display:flex;justify-content:space-between;font-size:11px;color:#6b7280;margin-top:6px}
+.pot-lbl b{color:#111827}
 </style>
 </head>
 <body>
@@ -744,6 +753,9 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
+<script>window.FS_UI = {"build": 105, "version": "3.0.49", "live": true, "platform": "android"};</script>
+<script src="/live/engine_data.js"></script>
+<script src="/live/engine.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -819,6 +831,32 @@ function loadValues(tries = 0) {
     if (!had) { if (S.view === "team" && S.team) renderTeam(); else if (S.view === "player" && S.player) renderPlayer(); else if (S.view === "match" && S.match) rerenderMatchKeep();
       if ($("#pmini") && modalCtx) { $("#pmini").innerHTML = miniHtml(modalCtx.p); posMini(); } }
   }).catch(() => { if (tries < 6) setTimeout(() => loadValues(tries + 1), 30000); });
+}
+// FutScout 잠재력: 과거 FIFA 15~23 실제 성장 37,017건으로 배운 공식 (나이·능력치·팀 안 위치·리그·포지션·출전 역할·국가대표)
+const POTS = { p: {} };
+function loadPot(tries = 0) {
+  api("/api/pot", {}, 25000).then(r => {
+    const had = Object.keys(POTS.p).length; POTS.p = r.p || {};
+    if (!Object.keys(POTS.p).length) { if (tries < 6) setTimeout(() => loadPot(tries + 1), 30000); return; }
+    if (!had && S.view === "player" && S.player) renderPlayer();
+  }).catch(() => { if (tries < 6) setTimeout(() => loadPot(tries + 1), 30000); });
+}
+function potHtml(d) {
+  const ea = d.ea, q = ea && POTS.p[String(ea.id)];
+  if (!q) return "";
+  const [lo, , mid, hi, top] = q, cur = ea.ovr, a = Math.min(cur, lo), b = Math.max(top, mid + 1), span = Math.max(b - a, 1);
+  const x = v => ((v - a) / span * 100).toFixed(1) + "%";
+  const grows = mid > cur;
+  return `<div class="box pad" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;align-items:baseline">
+      <span class="h3">FutScout 잠재력</span><span class="faint" style="font-size:11.5px">5년 안 예상 최고 능력치</span></div>
+    <div class="row gap12" style="margin-top:10px;align-items:center">
+      <div style="text-align:center"><span class="ovr-s ${ovrCls(mid)}" style="font-size:20px;width:48px;height:42px">${mid}</span><div class="faint" style="font-size:10.5px;margin-top:3px">예상</div></div>
+      <div style="flex:1;min-width:0">
+        <div class="pot-bar"><div class="pot-rng" style="left:${x(lo)};width:calc(${x(top)} - ${x(lo)})"></div><div class="pot-mid" style="left:${x(q[1])};width:calc(${x(hi)} - ${x(q[1])})"></div>
+          <div class="pot-cur" style="left:${x(cur)}" title="지금 ${cur}"></div><div class="pot-dot" style="left:${x(mid)}"></div></div>
+        <div class="pot-lbl"><span>안 풀리면 <b>${lo}</b></span><span>잘 풀리면 <b>${hi}</b></span><span>아주 잘 <b>${top}</b></span></div>
+      </div></div>
+    <div class="faint" style="font-size:11px;margin-top:8px">${(d.info && d.info.age >= 30) ? `지금 ${cur}. 나이가 있어 앞으로는 내려갈 가능성이 크고, 위 숫자는 5년 안에 한 번이라도 찍을 최고치예요.` : grows ? `지금 ${cur} → 예상 ${mid}.` : `지금 ${cur}, 더 오를 여지는 크지 않아요.`} 과거 FIFA 9년치 실제 성장 기록으로 만든 FutScout 공식이에요 (나이·능력치·팀 안 위치·리그·출전). 열 명 중 한 명은 '아주 잘'보다 더 커요.</div></div>`;
 }
 function loadRemotePhotos() {
   api("/api/remote", {}, 20000).then(r => {
@@ -2059,7 +2097,8 @@ function lgTabs(M) {
   t.push(["matches", "경기"]);
   if (M.national) { t.push(["seasons", "시즌"]); return t; }
   t.push(["sched", "남은 일정"], ["pstats", "선수 통계"], ["tstats", "팀 통계"], ["totw", "이번 주의 팀"], ["ea", "능력치"], ["power", "전력 vs 순위"], ["value", "가치"], ["squad", "스쿼드"],
-    ["seasons", "시즌"], ["transfers", "이적"]);
+    ["seasons", "시즌"]);
+  if (!M.cup) t.push(["transfers", "이적"]);   // 대회(챔스·유로파 등)는 이적 탭 없음
   return t;
 }
 async function showLeague(id, tab) {
@@ -2692,6 +2731,7 @@ function playerProfileHtml(d) {
   if (d.ea) out.push(`<div class="box pad" style="margin-bottom:12px;cursor:pointer" data-act="pea"><div class="row" style="justify-content:space-between"><span class="h3">EA FC 27 능력치</span><span class="link" style="font-size:12px">자세히 ›</span></div>
     <div class="row gap12" style="margin-top:10px"><span class="ovr-s ${ovrCls(d.ea.ovr)}" style="font-size:20px;width:48px;height:42px">${d.ea.ovr}</span>
     <div class="ss" style="flex:1;margin-top:0;grid-template-columns:repeat(6,1fr)">${Object.entries(d.ea.face || {}).map(([k, v]) => `<div><b style="color:${statColor(v)}">${v ?? "-"}</b><span>${esc(k)}</span></div>`).join("")}</div></div></div>`);
+  out.push(potHtml(d));
   out.push(eaVsRealHtml(d));
   return out.join("");
 }
@@ -3173,7 +3213,7 @@ window.fsBack = function () {
   return false;
 };
 
-loadRemotePhotos(); loadValues();
+loadRemotePhotos(); loadValues(); loadPot();
 applyNospoil();
 // 자동 업데이트: 첫 화면이 제대로 그려지면 "정상" 신호 (받은 새 화면이 고장이면 이 신호가 안 가서 다음 실행에 내장 화면으로 돌아감)
 (function () {
