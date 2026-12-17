@@ -1,0 +1,31 @@
+name: 선수 위키 조회수 (가치 모델 화제성 재료)
+# 앤디 승인 2026-12-16. 매달 3일 + 수동. Wikidata(선수 문서) + Wikimedia 조회수 API (공식, 자동 사용 허용)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 11 3 * *"
+permissions:
+  contents: write
+concurrency:
+  group: wiki-views
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: EA 작년(FC 26) 기록 확인 (한 번만, 출력만)
+        run: node tools/ea_prev_probe.js || true
+        continue-on-error: true
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: 위키 조회수
+        run: python tools/wiki_views.py
+      - name: 저장
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add state/wiki_players state/wiki_pv_map.json state/wiki_views.json
+          git commit -m "data: wiki page views" || exit 0
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
