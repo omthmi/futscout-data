@@ -1,12 +1,11 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<base href="https://appassets.androidplatform.net/assets/www/">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#ffffff" />
 <title>FutScout · EA FC 27 라인업</title>
-<link rel="icon" href="app_icon.ico" />
+<link rel="icon" href="/app_icon.ico" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet" />
 <style>
@@ -723,6 +722,7 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 .pot-dot{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#4338ca;border:2px solid #fff;box-shadow:0 0 0 1px #4338ca}
 .pot-lbl{display:flex;justify-content:space-between;font-size:11px;color:#6b7280;margin-top:6px}
 .pot-lbl b{color:#111827}
+.stdg .nx{text-align:center;width:38px;padding-left:8px;padding-right:4px;white-space:nowrap}.stdg .nx img{cursor:pointer;display:inline-block;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -755,9 +755,6 @@ svg .gl{font-size:2.7px;fill:#fff;font-weight:800;pointer-events:none;dominant-b
 <div id="pdock" class="pdock hidden"></div>
 <div id="ctray" class="ctray hidden"></div>
 
-<script>window.FS_UI = {"build": 107, "version": "3.0.51", "live": true, "platform": "android"};</script>
-<script src="/live/engine_data.js"></script>
-<script src="/live/engine.js"></script>
 <script>
 "use strict";
 // ======================================================================
@@ -1276,7 +1273,14 @@ function tmodeSeg() {
 function renderLeagueTable() {
   const d = S.tableData, el = $("#tbody"); if (!d || !el) return;
   const sel = (d.seasons || []).length > 1 ? `<select class="tblsel" data-chg="lseason">${d.seasons.slice(0, 20).map(x => `<option value="${esc(x)}" ${x === d.season ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : "";
-  el.innerHTML = `<div class="tblbar">${tmodeSeg()}${sel}</div>` + (standingsHtml(d, null, false, S.tmode) || `<div class="center">순위 데이터가 없습니다.</div>`);
+  const wide = !isMobile();   // PC: 전체+기록 한 표 / 모바일: 나눠서
+  el.innerHTML = `<div class="tblbar">${wide ? "<span></span>" : tmodeSeg()}${sel}</div>` + (standingsHtml(d, null, false, wide ? "both" : S.tmode) || `<div class="center">순위 데이터가 없습니다.</div>`);
+}
+// 순위표 '다음' 칸: 다음 상대 로고 (누르면 그 팀, 마우스 올리면 상대·날짜·홈/원정)
+function nextCell(r) {
+  const n = r.next; if (!n) return `<td class="nx"><span class="faint">-</span></td>`;
+  const tip = `${n.name} (${n.home ? "홈" : "원정"}${n.date ? " · " + fmDate(n.date) : ""})`;
+  return `<td class="nx"><img class="tlogo" src="${esc(n.logo)}" title="${esc(tip)}" alt="${esc(n.name)}" data-act="team" data-t="${esc(n.id)}"/></td>`;
 }
 function standingsHtml(d, highlightIds, small, mode) {
   const groups = (d && d.groups) || [];
@@ -1288,13 +1292,17 @@ function standingsHtml(d, highlightIds, small, mode) {
   }
   if (mode === "form") return formTableHtml({ groups: gs }, highlightIds, small, groups.length > 1);
   const sh = small || isMobile();
+  const KO = { W: "승", D: "무", L: "패" };
+  const fm = mode === "both" && gs.some(g => g.rows.some(r => (r.form || []).length));
+  const gfa = mode === "both" && gs.some(g => g.rows.some(r => r.gf != null)), nxc = fm && gs.some(g => g.rows.some(r => r.next));   // PC 넓은 화면: 한 표에 기록까지 (지난 시즌처럼 기록이 없으면 열 없음)
+  const fcell = r => fm ? `<td style="text-align:left;white-space:nowrap;padding-left:18px;width:1%">${(r.form || []).map((f, k, a) => `<span class="fm ${esc(f)} ${k === a.length - 1 ? "last" : ""}"><span>${KO[f] || esc(f)}</span></span>`).join("") || '<span class="faint">-</span>'}</td>` : "";
   return gs.map(g => `
     ${g.name && groups.length > 1 ? `<div class="h3" style="margin:6px 0">${esc(g.name)}</div>` : ""}
-    <table class="stdg ${small ? "sm" : ""}"><thead><tr><th>#</th><th class="tl">팀</th><th>경기</th><th>승</th><th>무</th><th>패</th><th>득실</th><th>승점</th></tr></thead><tbody>
+    <table class="stdg ${small ? "sm" : ""}"><thead><tr><th>#</th><th class="tl">팀</th><th>경기</th><th>승</th><th>무</th><th>패</th>${gfa ? "<th>+/-</th>" : ""}<th>득실</th><th>승점</th>${fm ? `<th style="text-align:left;padding-left:18px;width:1%">기록</th>` : ""}${nxc ? `<th class="nx" style="width:1%">다음</th>` : ""}</tr></thead><tbody>
     ${g.rows.map(r => `<tr class="${highlightIds && highlightIds.includes(r.id) ? "me" : ""}" data-act="team" data-t="${esc(r.id)}">
       <td style="font-weight:800;color:${r.color || "var(--faint)"}">${r.rank}</td>
       <td class="tl"><div class="row gap6"><img class="tlogo" src="${esc(r.logo)}"/><span class="trunc" style="max-width:${small ? 92 : sh ? 110 : 260}px;font-weight:700;color:var(--text)">${esc(sh ? r.short : r.name)}</span></div></td>
-      <td>${r.played}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${esc(r.gd)}</td><td class="pts">${r.pts}</td></tr>`).join("")}
+      <td>${r.played}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td>${gfa ? `<td style="white-space:nowrap">${r.gf != null ? r.gf + "-" + r.ga : ""}</td>` : ""}<td>${esc(r.gd)}</td><td class="pts">${r.pts}</td>${fcell(r)}${nxc ? nextCell(r) : ""}</tr>`).join("")}
     </tbody></table>`).join("");
 }
 
@@ -2481,13 +2489,13 @@ function formTableHtml(d, hl, small, multi) {
   const groups = (d && d.groups) || [];
   if (!groups.length) return "";
   const KO = { W: "승", D: "무", L: "패" };
-  const sh = small || isMobile();
+  const sh = small || isMobile(), nx = groups.some(g => g.rows.some(r => r.next));
   return groups.map(g => `${g.name && (multi || groups.length > 1) ? `<div class="h3" style="margin:6px 0">${esc(g.name)}</div>` : ""}
-    <table class="stdg ${small ? "sm" : ""}"><thead><tr><th>#</th><th class="tl">팀</th><th style="text-align:right;padding-right:6px">최근 5경기</th></tr></thead><tbody>
+    <table class="stdg ${small ? "sm" : ""}"><thead><tr><th>#</th><th class="tl">팀</th><th style="text-align:right;padding-right:6px">최근 5경기</th>${nx ? `<th class="nx">다음</th>` : ""}</tr></thead><tbody>
     ${g.rows.map(r => `<tr class="${hl && hl.includes(r.id) ? "me" : ""}" data-act="team" data-t="${esc(r.id)}">
       <td style="font-weight:800;color:${r.color || "var(--faint)"}">${r.rank}</td>
       <td class="tl"><div class="row gap6"><img class="tlogo" src="${esc(r.logo)}"/><span class="trunc" style="max-width:${small ? 92 : sh ? 110 : 260}px;font-weight:700;color:var(--text)">${esc(sh ? r.short : r.name)}</span></div></td>
-      <td style="text-align:right;white-space:nowrap">${(r.form || []).map((f, k, a) => `<span class="fm ${esc(f)} ${k === a.length - 1 ? "last" : ""}"><span>${KO[f] || esc(f)}</span></span>`).join("") || '<span class="faint">-</span>'}</td></tr>`).join("")}
+      <td style="text-align:right;white-space:nowrap">${(r.form || []).map((f, k, a) => `<span class="fm ${esc(f)} ${k === a.length - 1 ? "last" : ""}"><span>${KO[f] || esc(f)}</span></span>`).join("") || '<span class="faint">-</span>'}</td>${nx ? nextCell(r) : ""}</tr>`).join("")}
     </tbody></table>`).join("");
 }
 function teamOverviewHtml(d) {
@@ -2521,14 +2529,14 @@ function teamTableHtml(d) {
   if (!opts.length) return `<div class="box center">순위 데이터가 없습니다.</div>`;
   if (!S.tsel || !opts.some(o => o[0] === S.tsel)) S.tsel = opts[0][0];
   const [kind, key] = [S.tsel.slice(0, S.tsel.indexOf(":")), S.tsel.slice(S.tsel.indexOf(":") + 1)];
-  let table;
-  if (kind === "cur") table = standingsHtml({ groups: cur.filter(g => g.leagueId === key) }, [T.id], isMobile(), S.tmode);
+  let table; const wide = !isMobile(), md = wide ? "both" : S.tmode;   // PC: 승점 오른쪽에 최근 5경기 / 모바일: 전체·기록 나눔
+  if (kind === "cur") table = standingsHtml({ groups: cur.filter(g => g.leagueId === key) }, [T.id], isMobile(), md);
   else {
     const pd = (S.tpast || {})[T.leagueId + "|" + key];
     if (!pd) { loadPastTable(T.leagueId, key); table = `<div class="center"><div class="spin"></div>${esc(key)} 순위를 불러오는 중...</div>`; }
-    else table = standingsHtml(pd, [T.id], isMobile(), S.tmode) || `<div class="center">순위 데이터가 없습니다.</div>`;
+    else table = standingsHtml(pd, [T.id], isMobile(), md) || `<div class="center">순위 데이터가 없습니다.</div>`;
   }
-  return `<div class="box pad"><div class="tblbar">${tmodeSeg()}<select class="tblsel" data-chg="tsel">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === S.tsel ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>${table}</div>`;
+  return `<div class="box pad"><div class="tblbar">${wide ? "<span></span>" : tmodeSeg()}<select class="tblsel" data-chg="tsel">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === S.tsel ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>${table}</div>`;
 }
 async function loadPastTable(lid, season) {
   const k = lid + "|" + season;
