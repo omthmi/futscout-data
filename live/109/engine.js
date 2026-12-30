@@ -771,7 +771,7 @@
     const t = ptDateOf(new Date().toISOString());
     const mon = (y, m) => `${y}${String(m).padStart(2, "0")}`;
     const y = +t.slice(0, 4), m = +t.slice(5, 7);
-    const months = [m === 1 ? mon(y - 1, 12) : mon(y, m - 1), mon(y, m)];
+    const months = [m === 1 ? mon(y - 1, 12) : mon(y, m - 1), mon(y, m), m === 12 ? mon(y + 1, 1) : mon(y, m + 1)];   // 다음 달은 '다음 경기'용 (휴식기 넘어서도)
     const evs = [];
     for (const mm of months) {
       try { const sb = await esJson(`${ESPN}${slug}/scoreboard?dates=${mm}&limit=300`, mm === months[1] ? 900 : 6 * 3600); evs.push(...(sb.events || [])); }
@@ -792,6 +792,18 @@
       });
     }
     for (const k of Object.keys(form)) form[k] = form[k].slice(-5);
+    // 다음 경기: 아직 안 한 경기 중 가장 가까운 것 (상대 팀 로고)
+    const next = {};
+    const up = evs.filter(e => ((e.status || {}).type || {}).state === "pre").sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    for (const e of up) {
+      const cs = ((e.competitions || [])[0] || {}).competitors || [];
+      if (cs.length !== 2) continue;
+      cs.forEach((c, k) => {
+        const id = String((c.team || {}).id || c.id), o = cs[1 - k], ot = o.team || {}, oid = String(ot.id || o.id);
+        if (!next[id]) next[id] = { id: oid, name: ot.displayName || ot.shortDisplayName || "", logo: ot.logo || ((ot.logos || [])[0] || {}).href || ES_TEAM_IMG(oid), home: c.homeAway === "home", date: e.date || "" };
+      });
+    }
+    form._next = next;
     return form;
   }
   const seasonLabel = y => `${y}/${+y + 1}`;
@@ -813,7 +825,7 @@
         return { rank: statv(en, "rank"), id: String(t.id), name: t.displayName || "", short: t.shortDisplayName || t.displayName || "",
           logo: ((t.logos || [])[0] || {}).href || ES_TEAM_IMG(t.id), played: statv(en, "gamesPlayed") || 0, wins: statv(en, "wins") || 0,
           draws: statv(en, "ties") || 0, losses: statv(en, "losses") || 0, gd: (gd > 0 ? "+" : "") + (gd || 0), pts: statv(en, "points") || 0,
-          color: (en.note || {}).color || "", form: form[String(t.id)] || [] };
+          color: (en.note || {}).color || "", form: form[String(t.id)] || [], gf: statv(en, "pointsFor"), ga: statv(en, "pointsAgainst"), next: (form._next || {})[String(t.id)] || null };
       });
       if (rows.length) groups.push({ name: (st.children.length > 1 ? ch.name || ch.abbreviation : "") || "", leagueId, rows });
     }
